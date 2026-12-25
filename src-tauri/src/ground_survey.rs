@@ -7,12 +7,16 @@
 //! or drops suddenly. The heights are saved with the scene, so every run
 //! flies exactly the same path.
 
-use std::path::Path;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
+};
 
 use anyhow::{Context, Result, bail};
 
 use crate::{
-    input_macro::CamWaypoint,
+    input_macro::{CamTarget, CamWaypoint},
     vicehook_plugin::{self as plugin, Surface},
 };
 
@@ -25,6 +29,27 @@ fn apart(a: &CamWaypoint, b: &CamWaypoint) -> f32 {
     (a.x - b.x).hypot(a.y - b.y)
 }
 
+/// How much of what stands around a spot the camera should watch counts.
+const AROUND_A_SPOT: f32 = 12.0;
+
+/// What's been measured since the app started. Trying a route again after a
+/// small change, or saving it, only visits what's new.
+static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+/// By the plugin's folder and what was asked.
+type Known = HashMap<(PathBuf, [i32; 5]), Surface>;
+
+fn measure(dir: &Path, at: (f32, f32), way: (f32, f32), reach: f32) -> Result<Surface> {
+    let asked = [at.0, at.1, way.0 * 10.0, way.1 * 10.0, reach].map(|v| (v * 10.0).round() as i32);
+    let key = (dir.to_path_buf(), asked);
+    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(found) = known().as_ref().and_then(|k| k.get(&key)) {
+        return Ok(*found);
+    }
+    let found = plugin::survey_ground(dir, at, way, reach)?;
+    known().get_or_insert_default().insert(key, found);
+    Ok(found)
+}
+
 /// Visits every stop. `wanted` is asked before each one.
 pub fn survey(
     dir: &Path,
@@ -32,10 +57,30 @@ pub fn survey(
     wanted: impl Fn() -> bool,
 ) -> Result<Vec<CamWaypoint>> {
     let home = plugin::get_position(dir)?;
-    let found = visit(dir, stops, wanted);
+    let found = visit(dir, stops, &wanted);
+    let spot = watched(dir, stops, wanted);
     // Back where they were, whatever happened.
     let _ = plugin::teleport(dir, home.0, home.1, home.2, Some(home.3));
-    Ok(heights(stops, &found?))
+    let mut out = heights(stops, &found?);
+    if let Some(z) = spot? {
+        for at in out.iter_mut().filter_map(|s| s.looks_at.as_mut()) {
+            at.z = Some(z);
+        }
+    }
+    Ok(out)
+}
+
+/// How high the middle of what the camera watches is: a tower fills the
+/// picture from its middle, not from its foot.
+fn watched(dir: &Path, stops: &[CamWaypoint], wanted: impl Fn() -> bool) -> Result<Option<f32>> {
+    let Some(CamTarget { x, y, z: None }) = stops.first().and_then(|s| s.looks_at) else {
+        return Ok(None);
+    };
+    if !wanted() {
+        bail!("called off");
+    }
+    let found = measure(dir, (x, y), (1.0, 0.0), AROUND_A_SPOT).context("the spot it looks at")?;
+    Ok(Some((found.z + found.top) / 2.0 + 1.0))
 }
 
 fn visit(dir: &Path, stops: &[CamWaypoint], wanted: impl Fn() -> bool) -> Result<Vec<Surface>> {
@@ -51,7 +96,7 @@ fn visit(dir: &Path, stops: &[CamWaypoint], wanted: impl Fn() -> bool) -> Result
         // Half way to the next stop: that one looks at the other half.
         let reach = apart(before, at).max(apart(at, after)) / 2.0 + CLEARANCE;
         found.push(
-            plugin::survey_ground(dir, (at.x, at.y), way, reach)
+            measure(dir, (at.x, at.y), way, reach)
                 .with_context(|| format!("point {} of {}", i + 1, stops.len()))?,
         );
     }
@@ -120,6 +165,31 @@ mod tests {
         }
         assert!(out.iter().all(|s| s.above_ground.is_none()));
         assert_eq!(out[0].z, 20.0);
+    }
+
+    #[test]
+    fn a_watched_tower_is_seen_from_its_middle() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut stops = line(2);
+        for stop in &mut stops {
+            stop.x = 5_000.0; // nowhere another test has been
+            stop.looks_at = Some(CamTarget {
+                x: 5_100.0,
+                y: 0.0,
+                z: None,
+            });
+        }
+        let answer = r#"{"ok":true,"x":1,"y":2,"z":10,"top":40,"heading":0.5}"#;
+        let plugin = plugin::fake_plugin(dir.path().to_path_buf(), 5, answer);
+        let out = survey(dir.path(), &stops, || true).unwrap();
+        assert!(out.iter().all(|s| s.looks_at.unwrap().z == Some(26.0)));
+        assert_eq!(plugin.join().unwrap().len(), 5);
+        // Again: only where the player is, and bringing them back. The last
+        // command is still there, and a new stand-in would answer it.
+        std::fs::remove_file(dir.path().join("vicebench-command.json")).unwrap();
+        let plugin = plugin::fake_plugin(dir.path().to_path_buf(), 2, answer);
+        assert_eq!(survey(dir.path(), &stops, || true).unwrap(), out);
+        plugin.join().unwrap();
     }
 
     #[test]

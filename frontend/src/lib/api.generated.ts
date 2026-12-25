@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 109 #[tauri::command]s in
+ * Scraped from the 116 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -462,6 +462,11 @@ export interface OnboardingStep {
   focus: StepFocus | null;
 }
 
+export interface OpenedScene {
+  file: string;
+  text: string;
+}
+
 export interface PendingSummary {
   duration_s: number;
   event_count: number;
@@ -477,6 +482,8 @@ export interface PendingSummary {
 }
 
 export type PlanKind = 'Drive' | 'Walk' | 'Fly';
+
+export type PlanLook = 'Ahead' | 'Spot' | 'Sides' | 'Around';
 
 export interface PlanPoint {
   x: number;
@@ -643,6 +650,10 @@ export interface ScenePlan {
   vehicle: string | null;
   height: number;
   tilt: number;
+  look: PlanLook;
+  spot: PlanPoint | null;
+  end_height: number | null;
+  lean: boolean;
   weather: string;
 }
 
@@ -701,6 +712,29 @@ export interface SettingsState {
   registry: SettingRow[];
   launch_only: LaunchOnlyRow[];
   has_registry: boolean;
+}
+
+export type SharedKind = 'Recording' | 'Drive' | 'Walk' | 'Flight';
+
+export interface SharedScene {
+  name: string;
+  added_as: string;
+  already: boolean;
+  kind: SharedKind;
+  path: PlanPoint[];
+  from_map: boolean;
+  smooth: boolean;
+  duration_s: number;
+  vehicle: string | null;
+  style: DriveStyle;
+  weather: string;
+  has_settings: boolean;
+  needs_heights: boolean;
+  vehicle_needs_kerosene: boolean;
+  requires_mods: string[];
+  layer: Runner | null;
+  can_try: boolean;
+  bytes: number;
 }
 
 export interface Snapshot {
@@ -871,6 +905,7 @@ export const api = {
   previewPending: () => invoke<AppState>('preview_pending'),
   stopPreview: () => invoke<AppState>('stop_preview'),
   driveScene: (sceneName: string) => invoke<AppState>('drive_scene', { sceneName }),
+  tryPlan: (plan: ScenePlan) => invoke<AppState>('try_plan', { plan }),
   flyScene: (sceneName: string) => invoke<AppState>('fly_scene', { sceneName }),
   capturePosition: () => invoke<AppState>('capture_position'),
   teleportToCatalogLocation: (x: number, y: number, sourceId: string) => invoke<AppState>('teleport_to_catalog_location', { x, y, sourceId }),
@@ -887,7 +922,13 @@ export const api = {
   listLocationCatalog: () => invoke<LocationCatalogEntry[]>('list_location_catalog'),
   giveWeaponByName: (name: string) => invoke<AppState>('give_weapon_by_name', { name }),
   spawnVehicleByName: (name: string) => invoke<AppState>('spawn_vehicle_by_name', { name }),
-  importSceneDialog: () => invoke<AppState>('import_scene_dialog'),
+  lookAtScene: (text: string) => invoke<SharedScene>('look_at_scene', { text }),
+  sceneDetails: (name: string) => invoke<SharedScene>('scene_details', { name }),
+  addScene: (text: string) => invoke<AppState>('add_scene', { text }),
+  tryScene: (text: string) => invoke<AppState>('try_scene', { text }),
+  takeOpenedScenes: () => invoke<OpenedScene[]>('take_opened_scenes'),
+  pickSceneFiles: () => invoke<OpenedScene[]>('pick_scene_files'),
+  copySceneFile: (name: string) => invoke<void>('copy_scene_file', { name }),
   exportSceneDialog: (sceneName: string) => invoke<AppState>('export_scene_dialog', { sceneName }),
   toggleHud: () => invoke<AppState>('toggle_hud'),
   hudClosed: () => invoke<AppState>('hud_closed'),

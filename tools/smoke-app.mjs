@@ -22,10 +22,13 @@
 //      - NO "Could not load VIceBench state" banner — that banner only appears
 //        when the mount-time get_state IPC round-trip fails, so its absence
 //        proves the frontend talked to the backend successfully
-//   5. (only when an installer path is given) the NSIS installer runs silently
+//   5. opening a .vicescene file the way a double-click does (through the file
+//      type VIceBench registered when it started) shows that scene in the
+//      window that's already open, and leaves no second VIceBench running
+//   6. (only when an installer path is given) the NSIS installer runs silently
 //      into a temp dir, places vicebench.exe, its uninstaller removes the
 //      binary again, and the temp dir is cleaned up
-//   6. the process and anything it spawned are killed and confirmed gone
+//   7. the process and anything it spawned are killed and confirmed gone
 //
 // The probes shell out to PowerShell (Get-Process, UIAutomationClient), which
 // is present on every Windows this repo targets — no npm packages, no Chrome.
@@ -164,6 +167,55 @@ async function uiCheck(pid) {
   const banner = /BANNER=True/.test(out);
   const error = (out.match(/ERROR=(.*)/) || [, ''])[1].trim();
   return { result, count, dash, banner, error };
+}
+
+// Open a scene file as Explorer would, with the app already running. Returns
+// { ok, detail }.
+async function openSceneCheck(exe) {
+  const name = 'Smoke test drive';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vicebench scene '));
+  const file = path.join(dir, `${name}.vicescene`);
+  const stop = (x, y, t_ms) => ({ t_ms, x, y, z: 5, heading: 0 });
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ name, duration_ms: 60000, waypoints: [stop(-661, 348, 0), stop(1607, 352, 60000)] })
+  );
+  const script = `
+    $ErrorActionPreference = 'Stop'
+    try {
+      Add-Type -AssemblyName UIAutomationClient
+      Add-Type -AssemblyName UIAutomationTypes
+      Start-Process -FilePath '${file.replace(/'/g, "''")}'
+      $deadline = (Get-Date).AddMilliseconds(20000)
+      $seen = $false
+      $names = @()
+      while (-not $seen -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 700
+        foreach ($p in Get-Process -Name '${path.basename(exe, '.exe')}' -ErrorAction SilentlyContinue) {
+          if ($p.MainWindowHandle -eq 0) { continue }
+          $root = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+          $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+          $names = @($all | ForEach-Object { [string]$_.Current.Name } | Where-Object { $_ })
+          if ($names -contains '${name}' -and $names -contains 'Add scene') { $seen = $true }
+        }
+      }
+      Start-Sleep -Milliseconds 1500
+      $running = @(Get-Process -Name '${path.basename(exe, '.exe')}' -ErrorAction SilentlyContinue).Count
+      Write-Output "SEEN=$seen"
+      Write-Output "RUNNING=$running"
+      if (-not $seen) { Write-Output ('NAMES=' + (($names | Select-Object -First 60) -join ' / ')) }
+    } catch {
+      Write-Output "ERROR=$($_.Exception.Message)"
+    }
+  `;
+  try {
+    const out = await ps(script, 60_000);
+    const running = Number((out.match(/RUNNING=(\d+)/) || [, '-1'])[1]);
+    if (/SEEN=True/.test(out) && running === 1) return { ok: true, detail: 'a double-clicked scene file is shown in the open window' };
+    return { ok: false, detail: `a double-clicked scene file wasn't shown in the open window: ${out}` };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // Verify the NSIS installer end-to-end: silent install into a temp dir, the
@@ -318,6 +370,12 @@ async function main() {
           console.log(
             `smoke: OK — UI rendered (${ui.count} UIA elements), tab navigation present, no bootstrap error banner.`
           );
+          const opened = await openSceneCheck(exe);
+          if (opened.ok) console.log(`smoke: OK — ${opened.detail}.`);
+          else {
+            failed = true;
+            console.error(`smoke: FAIL — ${opened.detail}`);
+          }
         }
       }
     } else if (result === 'DEAD') {

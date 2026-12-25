@@ -9,6 +9,10 @@
 // the road leaves the task circling), slowing down for the last stretch, and
 // a long wait at a red light not counting as stuck.
 //
+// A route is a list of points driven through without stopping: the task is
+// given again for the next one while the car is still well short of the last,
+// each on the lane that goes the route's way.
+//
 // Cars only. Boats, aircraft and trains need other tasks nobody has checked.
 //
 // Everything here runs on the drawing fiber, once a frame, and never waits.
@@ -22,6 +26,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 namespace autodrive {
 
@@ -59,6 +64,10 @@ constexpr ULONGLONG kStuckMs = 30000;  // red lights and queues are long; the ta
 constexpr ULONGLONG kStoppingMs = 4000;
 constexpr ULONGLONG kStuckHurriedMs = 5000;  // nothing to wait for when it doesn't stop at lights
 constexpr int kMaxRetries = 5, kMaxHurriedRetries = 20;
+// On a route:
+constexpr float kAheadSeconds = 2.5f, kAheadMin = 45.0f, kAheadMax = 140.0f;  // when the next point takes over
+constexpr float kLost = 150.0f;            // passed a point by less than this still counts as driven through
+constexpr ULONGLONG kCirclingMs = 40000;   // moving, and no nearer to a point for this long: leave it out
 
 enum class Phase { Off, Driving, Stopping };
 
@@ -75,6 +84,12 @@ struct State {
     bool chased = false;
     ULONGLONG since = 0, next = 0, stillSince = 0, stopBy = 0;
     int retries = 0;
+    std::vector<Vector3> route;  // empty when it's going to one place
+    size_t leg = 0;              // which of them `target` is
+    bool loop = false, onRoad = false;
+    Vector3 way{};               // which way the route goes at `target`
+    float nearest = 0.0f;        // the closest it has been to `target`
+    ULONGLONG nearestAt = 0;
     std::string last = "not driving";  // how the last drive ended, for get_drive
 };
 inline State g;
@@ -83,13 +98,22 @@ inline bool active() { return g.phase != Phase::Off; }
 
 inline float flat(const Vector3& a, const Vector3& b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
-// Metres left to the destination, by the nearer of the road node and the
+// Metres to the place it's driving to, by the nearer of the road node and the
 // point asked for.
-inline float remaining() {
-    if (!active() || !ENTITY::DOES_ENTITY_EXIST(g.vehicle)) return 0.0f;
+inline float toTarget() {
     const Vector3 at = ENTITY::GET_ENTITY_COORDS(g.vehicle, FALSE);
     return std::min(flat(at, g.dest), flat(at, g.target));
 }
+
+// Metres left to the destination, or to the end of the route.
+inline float remaining() {
+    if (!active() || !ENTITY::DOES_ENTITY_EXIST(g.vehicle)) return 0.0f;
+    float left = toTarget();
+    for (size_t i = g.leg + 1; i < g.route.size(); ++i) left += flat(g.route[i - 1], g.route[i]);
+    return left;
+}
+
+inline bool lastLeg() { return !g.loop && g.leg + 1 >= g.route.size(); }
 
 // Model keys are 64-bit in this game; the SDK's Hash version of
 // GET_ENTITY_MODEL would cut them in half.
@@ -132,6 +156,23 @@ inline Vector3 roadNear(const Vector3& to, float carZ) {
     return node;
 }
 
+// The road node to drive to at `to` when the route goes `way` there. The
+// nearest one can belong to the other side of the road, and the driver would
+// go a long way round to reach it. Cars keep right, so it's looked for there
+// too, and one that goes the route's way wins.
+inline bool laneNear(const Vector3& to, float carZ, const Vector3& way, Vector3* node) {
+    float best = 1e9f;
+    for (const float aside : {0.0f, 8.0f, 16.0f, 26.0f}) {
+        Vector3 found{};
+        float runs = 0.0f;
+        if (!nodeNear(Vector3{to.x + way.y * aside, to.y - way.x * aside, to.z}, carZ, &found, &runs)) continue;
+        const bool against = -std::sin(runs) * way.x + std::cos(runs) * way.y < -0.3f;
+        const float price = flat(found, to) + (against ? 60.0f : 0.0f);
+        if (price < best - 0.5f) best = price, *node = found;
+    }
+    return best < 1e9f;
+}
+
 inline int styleNow() { return g.chased ? kStyles[2].flags : g.style; }
 inline float cruise() {
     const float speed = g.chased ? std::max(g.speed, kStyles[2].speed) : g.speed;
@@ -146,6 +187,49 @@ inline void giveTask(const Entity& player) {
     TASK::SET_DRIVE_TASK_CRUISE_SPEED(player, cruise());
 }
 
+// Makes `leg` of the route the place to drive to.
+inline void aimAt(size_t leg, const Vector3& from) {
+    const size_t n = g.route.size();
+    g.leg = leg;
+    g.target = g.route[leg];
+    const Vector3& before = leg > 0 ? g.route[leg - 1] : from;
+    const Vector3& after = leg + 1 < n ? g.route[leg + 1] : g.loop ? g.route[0] : g.target;
+    const float length = flat(before, after);
+    g.way = length > 1.0f ? Vector3{(after.x - before.x) / length, (after.y - before.y) / length, 0.0f} : Vector3{};
+    g.dest = g.target;
+    g.onRoad = laneNear(g.target, from.z, g.way, &g.dest);
+    g.slow = false;
+    g.nearest = 1e9f;
+}
+
+// Whether the point it's driving to is behind it, or near enough for the next.
+inline bool through(const Vector3& at, float speed) {
+    if (lastLeg()) return false;
+    const float left = toTarget();
+    if (left < std::clamp(speed * kAheadSeconds, kAheadMin, kAheadMax)) return true;
+    return left < kLost && (at.x - g.target.x) * g.way.x + (at.y - g.target.y) * g.way.y > 0.0f;
+}
+
+inline void nextLeg(const Entity& player, const Vector3& at, float speed) {
+    // Points can be closer together than a fast car needs to look ahead.
+    for (size_t skipped = 0; skipped < g.route.size(); ++skipped) {
+        aimAt((g.leg + 1) % g.route.size(), at);
+        if (!through(at, speed)) break;
+    }
+    giveTask(player);
+}
+
+// Wedged against something: back on the road where it is, facing the route.
+inline bool freeCar(const Vector3& at) {
+    Vector3 node{};
+    const float length = flat(at, g.dest);
+    const Vector3 way = length > 1.0f ? Vector3{(g.dest.x - at.x) / length, (g.dest.y - at.y) / length, 0.0f} : g.way;
+    if (!laneNear(at, at.z, way, &node) || flat(node, at) > 60.0f || std::fabs(node.z - at.z) > 8.0f) return false;
+    landing::place(g.vehicle, Vector3{node.x, node.y, node.z + 1.0f});
+    ENTITY::SET_ENTITY_HEADING(g.vehicle, std::atan2(-way.x, way.y));
+    return true;
+}
+
 inline void end(const char* why) {
     if (!active()) return;
     g.phase = Phase::Off;
@@ -154,6 +238,7 @@ inline void end(const char* why) {
     // Not _IMMEDIATELY: that would pull the player out of the seat.
     if (player.valid()) TASK::CLEAR_PED_TASKS(player, FALSE, FALSE);
     g.vehicle = Entity{};
+    g.route.clear();
 }
 
 // Starts a drive. False with the reason in `why` when it can't.
@@ -172,6 +257,9 @@ inline bool start(const Entity& player, const Vector3& to, float speed, int styl
         return false;
     }
     const bool was = active();
+    g.route.clear();
+    g.leg = 0;
+    g.loop = false;
     g.phase = Phase::Off;  // the new task takes over from the old one without a stop
     const Vector3 at = ENTITY::GET_ENTITY_COORDS(v, FALSE);
     g.vehicle = v;
@@ -195,6 +283,27 @@ inline bool start(const Entity& player, const Vector3& to, float speed, int styl
     }
     g.phase = Phase::Driving;
     g.last = "driving";
+    giveTask(player);
+    return true;
+}
+
+// Drives through every point of `route` to the last, or round and round. Where
+// the car is already is left out.
+inline bool startRoute(const Entity& player, std::vector<Vector3> route, float speed, int style, bool loop, std::string& why) {
+    if (route.empty()) {
+        why = "the route is empty";
+        return false;
+    }
+    if (!start(player, route.back(), speed, style, kDefaultStopRange, why) && !(route.size() > 1 && why == "you're already there")) return false;
+    const Vector3 at = ENTITY::GET_ENTITY_COORDS(PED::GET_VEHICLE_PED_IS_USING(player, FALSE), FALSE);
+    g.vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
+    g.phase = Phase::Driving;
+    g.last = "driving";
+    g.route = std::move(route);
+    g.loop = loop && g.route.size() > 1;
+    aimAt(0, at);
+    if (!lastLeg() && flat(at, g.target) < kAheadMin) aimAt(1, at);
+    g.nearestAt = g.since;
     giveTask(player);
     return true;
 }
@@ -240,14 +349,25 @@ inline void tick(bool inputOurs = false) {
         return;
     }
 
-    const float left = remaining();
+    const Vector3 at = ENTITY::GET_ENTITY_COORDS(g.vehicle, FALSE);
+    if (through(at, speed)) {
+        g.nearestAt = now;
+        return nextLeg(player, at, speed);
+    }
+    if (!g.route.empty() && !g.onRoad) {
+        // The roads there weren't loaded when it set off.
+        g.onRoad = laneNear(g.target, at.z, g.way, &g.dest);
+        if (g.onRoad) giveTask(player);
+    }
+    const float left = toTarget();
+    if (left < g.nearest - 5.0f) g.nearest = left, g.nearestAt = now;
     if (left < g.stopRange) {
         TASK::CLEAR_PED_TASKS(player, FALSE, FALSE);
         g.phase = Phase::Stopping;
         g.stopBy = now + kStoppingMs;
         return;
     }
-    if (!g.slow && left < kSlowDownAt && g.speed > kSlowSpeed) {
+    if (lastLeg() && !g.slow && left < kSlowDownAt && g.speed > kSlowSpeed) {
         g.slow = true;
         TASK::SET_DRIVE_TASK_CRUISE_SPEED(player, cruise());
     }
@@ -263,13 +383,22 @@ inline void tick(bool inputOurs = false) {
     if (speed >= 0.5f) {
         g.stillSince = 0;
         if (speed > 5.0f) g.retries = 0;
+        if (!lastLeg() && now - g.nearestAt > kCirclingMs) {
+            // Round and round a point it can't get to.
+            g.nearestAt = now;
+            nextLeg(player, at, speed);
+        }
         return;
     }
     if (g.stillSince == 0) g.stillSince = now;
     const bool calm = styleNow() == kStyleCalm;
     if (now - g.stillSince < (calm ? kStuckMs : kStuckHurriedMs)) return;
     if (++g.retries > (calm ? kMaxRetries : kMaxHurriedRetries)) return end("the car isn't moving (no road route?)");
-    g.stillSince = now;
+    g.stillSince = g.nearestAt = now;
+    // Asking again is enough most of the time. Then the next point, and then
+    // the car itself needs a hand.
+    if (g.retries == 2 && !lastLeg()) return nextLeg(player, at, speed);
+    if (g.retries >= 3 && !g.route.empty()) freeCar(at);
     giveTask(player);
 }
 

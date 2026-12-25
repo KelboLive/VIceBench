@@ -1,8 +1,13 @@
 // The in-game menu: what each key does, what it asks the app for, and when it
 // stays out of the way.
 #include <cmath>
+#include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 
+#include "../route.h"
+#include "../weather.h"
 #include "check.h"
 #include "host.h"
 
@@ -30,11 +35,13 @@ static void app(ULONGLONG ms) {
 }
 static void start(const std::string& extra = "") {
     write(kDir + "row.png", "x");
-    for (const char* name : {"shade-left", "shade-foot", "logo", "track", "stop", "stop-last", "playhead", "map", "map-panel", "map-bar", "map-button", "icon-close", "button", "you", "pin", "place",
+    for (const char* name : {"shade-left", "shade-foot", "logo", "track", "stop", "stop-last", "playhead", "map", "map-panel", "map-frame", "map-bar", "map-button", "icon-close", "button", "you", "pin", "place",
                              "key-1", "key-2", "key-3", "row-place", "field", "toast", "recording", "record", "toggle-on", "toggle-off", "star-on", "star-off",
-                             "left", "right", "left-dim", "right-dim", "check"})
+                             "left", "right", "left-dim", "right-dim", "check", "segments", "segment", "line", "line-edge", "line-soft", "point", "point-start",
+                             "point-end", "point-on", "eye", "mover", "button-soft"})
         write(kDir + name + (std::string(name) == "map" ? ".jpg" : ".png"), "x");
-    for (const char* icon : {"walk", "drive", "fly", "orbit", "preview", "discard", "places", "goto", "start", "vehicle", "weapon", "weather", "wanted", "god", "search"}) {
+    for (const char* icon : {"walk", "drive", "fly", "orbit", "preview", "discard", "places", "goto", "start", "vehicle", "weapon", "weather", "wanted", "god", "search", "route", "speed", "height", "climb", "look",
+                             "tilt", "lean", "streets", "loop"}) {
         write(kDir + "icon-" + icon + ".png", "x");
         write(kDir + "icon-" + icon + "-on.png", "x");
     }
@@ -72,6 +79,7 @@ TEST(the_menu_says_how_to_get_set_up_without_the_app) {
 TEST(a_walkthrough_starts_only_after_enter_is_let_go) {
     start();
     press(kMenu);
+    press(kDown);
     press(kEnter, 500);  // held for half a second
     CHECK(!exists(kDir + "request.txt"));
     app(800);
@@ -88,7 +96,7 @@ TEST(recording_shows_a_clock_and_how_to_stop) {
 TEST(an_orbit_can_be_saved_as_a_scene) {
     start();
     press(kMenu);
-    for (int i = 0; i < 3; ++i) press(kDown);
+    for (int i = 0; i < 4; ++i) press(kDown);
     press(kRight);
     press(kEnter);
     app(500);
@@ -198,7 +206,7 @@ TEST(driving_to_the_picked_place) {
 TEST(the_setup_tab_changes_the_world_and_the_next_scene) {
     start();
     press(kMenu), press('Q');
-    CHECK(shown("Tempesta") && shown("Duke 1922") && shown("Clear"));
+    CHECK(shown("Tempesta") && shown("Duke 1922") && shown("The game's own"));
     dump("menu-setup");
     press(kEnter);
     app(400);
@@ -206,7 +214,7 @@ TEST(the_setup_tab_changes_the_world_and_the_next_scene) {
     press(kDown), press(kEnter);
     app(400);
     CHECK(world().weaponGiven == 0x63701876u);
-    press(kDown), press(kRight);
+    press(kDown), press(kRight), press(kRight);
     const auto& w = world().args["SET_WEATHER_TYPE"];
     CHECK(w.size() == 7 && w[1] == 1 && w[2] == 1);  // now and persistent: anything less does nothing
     press(kDown), press(kRight), press(kDown), press(kEnter);
@@ -230,7 +238,7 @@ TEST(an_app_that_was_closed_is_noticed) {
     start("pending=route\nstops=2\nlegs=3000\n");
     run(5000);
     CHECK(!shown("Camera route, not saved"));
-    press(kMenu), press(kEnter);
+    press(kMenu), press(kDown), press(kEnter);
     CHECK(shown("Open VIceBench to record"));
 }
 
@@ -238,7 +246,7 @@ TEST(a_state_file_from_yesterday_is_not_an_open_app) {
     write(kDir + "row.png", "x");
     state("recording=1\n");
     run(400);
-    press(kMenu), press(kEnter);
+    press(kMenu), press(kDown), press(kEnter);
     CHECK(shown("Open VIceBench to record"));
 }
 
@@ -533,7 +541,7 @@ TEST(a_held_arrow_repeats_and_a_click_beside_the_menu_closes_it) {
     start();
     press(kMenu);
     clickOn("Setup");
-    CHECK(shown("Clear"));
+    CHECK(shown("The game's own"));
     clickOn("Weather");
     for (const Draw& d : std::vector<Draw>(world().lastFrame))
         if (d.kind == 'i' && d.text.find("right.png") != std::string::npos) {
@@ -572,4 +580,219 @@ TEST(the_map_shows_where_you_are_and_how_far_it_is) {
     run(400);
     CHECK(shown("You") && shown("Port Gellhorn, 5.0 km away"));
     dump("mouse-you");
+}
+
+// ---- Planning a route on the map ----
+static void planner() {
+    start();
+    std::ifstream in("../../src-tauri/hud-assets/roads.txt", std::ios::binary);
+    std::ostringstream roads;
+    roads << in.rdbuf();
+    write(kDir + "roads.txt", roads.str());
+    press(kMenu);
+    CHECK(clickOn("Plan a route"));
+    run(400);
+}
+// Lets go again without having moved.
+static void put(float x, float y) {
+    point(x, y);
+    mouse::g_next.click = mouse::g_next.down = true;
+    run(32);
+    mouse::g_next.down = false;
+    run(32);
+}
+static void drag(float x, float y, float toX, float toY) {
+    point(x, y);
+    mouse::g_next.click = mouse::g_next.down = true;
+    run(32);
+    for (int i = 1; i <= 5; ++i) mouse::g_next.x = (x + (toX - x) * i / 5) / 1600, mouse::g_next.y = (y + (toY - y) * i / 5) / 900, run(32);
+    mouse::g_next.down = false;
+    run(48);
+}
+static int pictures(const std::string& name) {
+    int n = 0;
+    for (const Draw& d : world().lastFrame) n += d.kind == 'i' && d.text.find("\\" + name + ".png") != std::string::npos;
+    return n;
+}
+static std::string field(const std::string& name) {
+    const size_t at = g_asked.rfind("\n" + name + "=");
+    if (at == std::string::npos) return "";
+    const size_t from = at + name.size() + 2;
+    return g_asked.substr(from, g_asked.find('\n', from) - from);
+}
+static int count(const std::string& all, char c) { return static_cast<int>(std::count(all.begin(), all.end(), c)); }
+
+TEST(a_drive_is_planned_and_saved_from_the_menu) {
+    planner();
+    CHECK(shown("Click a road for the start") && shown("Driving style") && shown("You"));
+    put(1000, 350);
+    CHECK(shown("Now click where it goes next"));
+    put(1300, 520);
+    put(1180, 640);
+    CHECK(shown("km, about") && pictures("point-start") == 1 && pictures("point-end") == 1);
+    CHECK(pictures("line") > 100);
+    run(400);
+    dump("plan-drive");
+    CHECK(clickOn("Save scene", 0));
+    app(600);
+    CHECK(has(g_asked, "action=plan\n") && field("kind") == "drive" && field("style") == "Fast" && field("speed") == "22.2");
+    CHECK(field("vehicle") == std::to_string(0xC5DFEB180225A12Aull));
+    CHECK(count(field("path"), ',') > 5);
+    CHECK(has(field("name"), " drive"));
+    CHECK(shown("Saving"));
+    state("planned=1|Vice Beach drive\n");
+    app(300);
+    CHECK(shown("Vice Beach drive") && shown("Saved, "));
+    dump("plan-saved");
+    // Then the same button is for giving it to somebody.
+    CHECK(clickOn("Share it", 0));
+    app(300);
+    CHECK(has(g_asked, "action=share\n"));
+    // Another click makes it another route.
+    put(1000, 560);
+    CHECK(!shown("Saved, ") && shown("Save scene"));
+}
+
+TEST(points_are_moved_added_between_and_taken_away) {
+    planner();
+    clickOn("Walk", 0);
+    CHECK(shown("Pace") && !shown("Vehicle"));
+    put(900, 300);
+    put(1300, 300);
+    CHECK(pictures("point") == 0);
+    clickOn("Follow the streets");
+    put(1100, 300 + 200);
+    CHECK(pictures("point") == 1);
+    // The one that was last goes along with the pointer.
+    drag(1100, 500, 1000, 600);
+    CHECK(pictures("point-end") == 1);
+    point(1000, 600);
+    CHECK(shown("right click to remove"));
+    mouse::g_next.back = true;
+    run(48);
+    CHECK(pictures("point") == 0 && pictures("point-end") == 1);
+    press(VK_BACK);
+    CHECK(pictures("point") == 1);
+    press(0x2E);
+    CHECK(shown("Click the map for the start"));
+    press(VK_BACK);
+    CHECK(pictures("point") == 1);
+}
+
+TEST(a_flight_watches_a_spot_like_a_drone) {
+    planner();
+    clickOn("Fly", 0);
+    CHECK(shown("Camera looks") && shown("Lean into turns") && shown("Tilt"));
+    put(850, 300);
+    put(1150, 250);
+    put(1350, 500);
+    for (int i = 0; i < 3; ++i) press(kDown);
+    CHECK(shown("Where it's going."));
+    press(kRight);
+    CHECK(shown("Drag the eye onto it") && !shown("Tilt") && !shown("Lean into turns"));
+    CHECK(pictures("eye") == 1);
+    float x = 0, y = 0;
+    for (const Draw& d : world().lastFrame)
+        if (d.kind == 'i' && d.text.find("\\eye.png") != std::string::npos) x = d.x * 1600 + 21, y = d.y * 900 + 21;
+    drag(x, y, 1100, 560);
+    run(1300);
+    dump("plan-fly");
+    press(kUp), press(kUp);
+    press(kRight);  // ends at another height
+    CHECK(clickOn("Try it now", 0));
+    app(600);
+    CHECK(has(g_asked, "action=try_plan\n") && field("kind") == "fly" && field("look") == "spot");
+    CHECK(field("height") == "40" && field("end_height") == "8" && has(field("spot"), ","));
+    CHECK(!shown("Plan a route") && shown("Measuring the ground first"));
+    // Back where it was, when the menu is opened again.
+    run(6000);
+    press(kMenu);
+    run(300);
+    CHECK(shown("Camera looks") && pictures("eye") == 1 && shown("Save scene"));
+}
+
+TEST(a_route_is_planned_without_a_mouse) {
+    start();
+    std::ifstream in("../../src-tauri/hud-assets/roads.txt", std::ios::binary);
+    std::ostringstream roads;
+    roads << in.rdbuf();
+    write(kDir + "roads.txt", roads.str());
+    write(kDir + "catalog.txt", "v|C5DFEB180225A12A|Tempesta|Super\nv|BD6121AD56729DC4|Stockade|Commercial\np|a|Vice Regal Hotel|Vice Beach|Business|-660|360|1\n");
+    state("catalog=2\n");
+    app(1500);
+    world().player.at.x = -360;
+    press(kMenu);
+    press(kEnter);
+    CHECK(shown("Add where you stand") && !shown("Right click"));
+    press(kEnter);
+    CHECK(shown("Now click where it goes next"));
+    press('P');
+    CHECK(shown("Add a place") && shown("Vice Regal Hotel"));
+    press(kEnter);
+    CHECK(shown("Driving style") && shown("about "));
+    CHECK(std::fabs(world().player.at.x + 360) < 1);  // it isn't gone to
+    dump("plan-keys");
+    // The vehicle comes from the whole list, and nothing is spawned.
+    press(VK_SPACE);
+    CHECK(shown("Choose a vehicle"));
+    press(kDown), press(kEnter);
+    CHECK(shown("Stockade") && world().spawned == 0);
+    press('E'), press('E');
+    CHECK(shown("Camera looks"));
+    press('F');
+    app(500);
+    CHECK(field("kind") == "fly");
+    press(kEsc);
+    CHECK(shown("Record a walkthrough") && shown("2 points"));
+}
+
+TEST(an_island_with_no_road_says_so) {
+    planner();
+    put(1000, 350);
+    press('P');
+    press(kEsc);
+    const auto at = route::toGame({2107, 1811});
+    world().player.at.x = static_cast<float>(at.x), world().player.at.y = static_cast<float>(at.y);
+    press(kEnter);
+    run(400);
+    CHECK(shown("No road leads to point 2"));
+    g_asked.clear();
+    press('F');
+    app(300);
+    CHECK(!has(g_asked, "action=plan"));}
+
+TEST(the_weather_shows_stays_and_is_given_back) {
+    start();
+    press(kMenu), press('Q'), press(kDown), press(kDown);
+    press(kRight);
+    run(100);
+    CHECK(shown("Clear") && world().sky == weather::joaat("am_clear"));
+    press(kRight), press(kRight);
+    run(100);
+    // The second change shows as well: nothing may hold the game's update.
+    CHECK(shown("Some clouds") && world().sky == weather::joaat("am_scattered_clouds") && !world().weatherFrozen);
+    app(1500);
+    world().weather = 0x222;  // a mission's
+    app(1200);
+    CHECK(world().sky == weather::joaat("am_scattered_clouds"));
+    press(kLeft), press(kLeft), press(kLeft);
+    run(200);
+    CHECK(shown("The game's own") && world().sky == 0x111 && world().weatherKept == 0);
+    world().weather = 0x222;
+    app(3000);
+    CHECK(world().sky == 0x222);  // its own again
+    app(500);
+    CHECK(has(g_asked, "weather=am_scattered_clouds\n") && has(g_asked, "weather=\n"));
+}
+
+TEST(a_weather_the_game_wont_have_is_said) {
+    start();
+    world().weatherRefused = true;
+    press(kMenu), press('Q'), press(kDown), press(kDown), press(kRight);
+    run(4500);
+    CHECK(shown("The game didn't take that weather") && shown("The game's own"));
+    CHECK(has(command(R"({"action":"set_weather","name":"am_rain","frozen":true})"), "kept its own weather"));
+    world().weatherRefused = false;
+    CHECK(has(command(R"({"action":"set_weather","name":"am_rain","frozen":true})"), "weather set"));
+    CHECK(world().sky == weather::joaat("am_rain"));
 }

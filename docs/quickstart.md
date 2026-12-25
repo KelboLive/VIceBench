@@ -69,10 +69,10 @@ between runs is the game build or settings.
 3. Click **Stop**, give it a name, and save. **Preview** replays the take
    once into the game before you commit to saving it.
 
-Already have a scene file someone shared? **Add scenes, One from a file** on the Scenes tab
-drops it straight into your list, ready to replay — no recording needed.
-**Export** (beside each saved scene) is the mirror — share one of your own
-scenes the same way.
+Did someone send you a scene? Double-click the `.vicescene` file, or drop it on
+the VIceBench window: you see where it goes and what it needs, and can add it or
+try it first. To send one of yours, pick **Share…** in its … menu and paste the
+copied file into Discord or an email.
 
 Leading idle time (alt-tabbing back into the game, repositioning the mouse)
 is trimmed automatically. The macro replays literal input, not physics — so

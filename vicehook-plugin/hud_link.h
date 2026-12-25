@@ -46,6 +46,8 @@ struct State {
     Pending pending = Pending::None;
     std::vector<int> legs;  // milliseconds between stops
     int stops = 0;
+    int planned = 0;          // how many routes planned here were saved
+    std::string plannedName;  // and what the last one is called
     int menuKey = VK_OEM_5;
     std::string menuLabel = "\\", record = "/", add = ".", undo = "End", longer = "PgUp", shorter = "PgDn";
     ULONGLONG recordingSince = 0, playingSince = 0;
@@ -133,6 +135,9 @@ inline void apply(const Fields& f) {
     s.legs.clear();
     if (!legs.empty())
         for (const std::string& leg : split(legs, ',')) s.legs.push_back(atoi(leg.c_str()));
+    std::string planned;
+    text("planned", planned);
+    if (const size_t bar = planned.find('|'); bar != std::string::npos) s.planned = atoi(planned.c_str()), s.plannedName = planned.substr(bar + 1);
     s.menuKey = number("menu_key", s.menuKey);
     text("menu_label", s.menuLabel);
     text("record", s.record);

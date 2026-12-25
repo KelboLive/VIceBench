@@ -4,9 +4,10 @@
  * can be tested by itself.
  *
  * Everything here is in pixels of the map picture until `toGame`. One pixel
- * is 6 metres.
+ * is 6 metres. `vicehook-plugin/route.h` is the same for the map in the game, and
+ * `vicehook-plugin/test/routes.txt` holds the two to each other.
  */
-import { ROADS } from './roads';
+import { onRoad, wayAlong, type Way } from './roads';
 
 export interface Spot {
   x: number;
@@ -30,157 +31,51 @@ export function lengthOf(line: Spot[]): number {
 
 // ── Roads ───────────────────────────────────────────────────────────────
 
-const CELL = 4;
-const GRID_WIDTH = 613;
-const GRID_HEIGHT = 787;
 /** The furthest from a road the game's driver still accepts a place. */
 export const ROAD_REACH = 120;
 
-let grid: Uint8Array | null = null;
+/** The nearest place on a road to `p`, or null when there's none within
+ * reach. */
+export const nearestRoad = (p: Spot): Spot | null => onRoad(p, ROAD_REACH / METRES);
 
-function roadGrid(): Uint8Array {
-  if (grid !== null) return grid;
-  const digits = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_';
-  const value = new Map([...digits].map((c, i) => [c, i]));
-  const at = (i: number) => value.get(ROADS[i]) ?? 0;
-  const cells = new Uint8Array(GRID_WIDTH * GRID_HEIGHT);
-  let cell = 0;
-  let road = false;
-  for (let i = 0; i < ROADS.length; i++) {
-    let run = at(i);
-    if (run === 63) {
-      run = (at(i + 1) << 12) | (at(i + 2) << 6) | at(i + 3);
-      i += 3;
-    }
-    if (road) cells.fill(1, cell, cell + run);
-    cell += run;
-    road = !road;
+const ways = new Map<string, Way>();
+
+function wayOf(a: Spot, b: Spot, coming: Spot | null): Way {
+  const key = JSON.stringify([a.x, a.y, b.x, b.y, coming?.x, coming?.y]);
+  let way = ways.get(key);
+  if (way === undefined) {
+    way = wayAlong(a, b, coming);
+    // Dragging a point asks for a lot of them.
+    if (ways.size > 200) ways.clear();
+    ways.set(key, way);
   }
-  grid = cells;
-  return cells;
+  return way;
 }
 
-/** The nearest road to `p`, or null when there's none within reach. */
-export function nearestRoad(p: Spot): Spot | null {
-  const cells = roadGrid();
-  const gx = Math.floor(p.x / CELL);
-  const gy = Math.floor(p.y / CELL);
-  const reach = ROAD_REACH / METRES / CELL;
-  let best: Spot | null = null;
-  let closest = reach * reach + 0.01;
-  for (let dy = -5; dy <= 5; dy++) {
-    for (let dx = -5; dx <= 5; dx++) {
-      const x = gx + dx;
-      const y = gy + dy;
-      const d = dx * dx + dy * dy;
-      if (x < 0 || y < 0 || x >= GRID_WIDTH || y >= GRID_HEIGHT || d >= closest) continue;
-      if (cells[y * GRID_WIDTH + x] === 0) continue;
-      closest = d;
-      best = { x: x * CELL + CELL / 2, y: y * CELL + CELL / 2 };
-    }
+/** The way from `a` to `b` along the roads. */
+export const alongRoads = (a: Spot, b: Spot): Spot[] => wayOf(a, b, null).line;
+
+/** Which way a line is going when it ends. */
+function ending(line: Spot[]): Spot | null {
+  const to = line[line.length - 1];
+  for (let i = line.length - 2; i >= 0; i--) {
+    const long = Math.sqrt((to.x - line[i].x) * (to.x - line[i].x) + (to.y - line[i].y) * (to.y - line[i].y));
+    if (long >= 1) return { x: (to.x - line[i].x) / long, y: (to.y - line[i].y) / long };
   }
-  return best;
+  return null;
 }
 
-/** A smallest-first queue of [cost, cell]. */
-class Queue {
-  private heap: [number, number][] = [];
-  get size() {
-    return this.heap.length;
+/** By road through every stop: each leg carries on the way the last one was
+ * going, rather than turning round on the spot. */
+function throughRoads(stops: Spot[]): Way[] {
+  const out: Way[] = [];
+  let coming: Spot | null = null;
+  for (let i = 1; i < stops.length; i++) {
+    const way = wayOf(stops[i - 1], stops[i], coming);
+    coming = ending(way.line);
+    out.push(way);
   }
-  put(cost: number, cell: number) {
-    const h = this.heap;
-    let i = h.push([cost, cell]) - 1;
-    while (i > 0) {
-      const up = (i - 1) >> 1;
-      if (h[up][0] <= h[i][0]) break;
-      [h[up], h[i]] = [h[i], h[up]];
-      i = up;
-    }
-  }
-  take(): number {
-    const h = this.heap;
-    const top = h[0];
-    const last = h.pop()!;
-    if (h.length > 0) {
-      h[0] = last;
-      let i = 0;
-      for (;;) {
-        let down = 2 * i + 1;
-        if (down >= h.length) break;
-        if (down + 1 < h.length && h[down + 1][0] < h[down][0]) down++;
-        if (h[i][0] <= h[down][0]) break;
-        [h[i], h[down]] = [h[down], h[i]];
-        i = down;
-      }
-    }
-    return top[1];
-  }
-}
-
-const OFF_ROAD_COST = 14;
-const legs = new Map<string, Spot[]>();
-
-/** The shortest way from `a` to `b` along the roads in the picture, crossing
- * open ground only where there's no other way. */
-export function alongRoads(a: Spot, b: Spot): Spot[] {
-  const key = [a.x, a.y, b.x, b.y].map(Math.round).join();
-  const known = legs.get(key);
-  if (known !== undefined) return known;
-  const cells = roadGrid();
-  const clamp = (v: number, max: number) => Math.min(max - 1, Math.max(0, Math.floor(v / CELL)));
-  const cellOf = (p: Spot) => clamp(p.y, GRID_HEIGHT) * GRID_WIDTH + clamp(p.x, GRID_WIDTH);
-  const from = cellOf(a);
-  const to = cellOf(b);
-  const tx = to % GRID_WIDTH;
-  const ty = Math.floor(to / GRID_WIDTH);
-  const cost = new Float32Array(cells.length).fill(Infinity);
-  const back = new Int32Array(cells.length).fill(-1);
-  const done = new Uint8Array(cells.length);
-  const queue = new Queue();
-  cost[from] = 0;
-  queue.put(0, from);
-  while (queue.size > 0) {
-    const n = queue.take();
-    if (done[n]) continue;
-    done[n] = 1;
-    if (n === to) break;
-    const x = n % GRID_WIDTH;
-    const y = Math.floor(n / GRID_WIDTH);
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if ((dx === 0 && dy === 0) || nx < 0 || ny < 0 || nx >= GRID_WIDTH || ny >= GRID_HEIGHT) continue;
-        const m = ny * GRID_WIDTH + nx;
-        const c = cost[n] + (dx !== 0 && dy !== 0 ? Math.SQRT2 : 1) * (cells[m] ? 1 : OFF_ROAD_COST);
-        if (c >= cost[m]) continue;
-        cost[m] = c;
-        back[m] = n;
-        queue.put(c + Math.hypot(tx - nx, ty - ny), m);
-      }
-    }
-  }
-  const raw: Spot[] = [];
-  for (let n = to; n >= 0; n = back[n]) {
-    raw.push({ x: (n % GRID_WIDTH) * CELL + CELL / 2, y: Math.floor(n / GRID_WIDTH) * CELL + CELL / 2 });
-  }
-  raw.reverse();
-  // Cells make a staircase: average each with its neighbours.
-  const line = raw.map((_, i) => {
-    const near = raw.slice(Math.max(0, i - 2), i + 3);
-    return {
-      x: near.reduce((s, p) => s + p.x, 0) / near.length,
-      y: near.reduce((s, p) => s + p.y, 0) / near.length,
-    };
-  });
-  line[0] = a;
-  if (line.length > 1) line[line.length - 1] = b;
-  else line.push(b);
-  // Dragging a point asks for a lot of them.
-  if (legs.size > 200) legs.clear();
-  legs.set(key, line);
-  return line;
+  return out;
 }
 
 // ── Lines ───────────────────────────────────────────────────────────────
@@ -280,39 +175,83 @@ export interface Shape {
   roundTrip: boolean;
 }
 
-/** How far apart the places a drive is sent to are. The game finds its own way
- * between them, so this keeps it on the drawn one. */
-const DRIVE_STEP = 300;
+/** Places of a drive closer together than this (90 m) are one too many. */
+const DRIVE_APART = 90;
 const WALK_STEP = 40;
 /** Every one of a flight's is a visit when its heights are measured. */
 const FLY_STEP = 100;
 const FLY_MOST = 120;
+/** A flight along the streets rounds its corners off over about this much. */
+const FLY_ROUND = 30;
 
-/** What's drawn: one line for each leg, in order. */
-export function legsOf({ kind, points, streets, roundTrip }: Shape): Spot[][] {
+const stopsOf = ({ points, roundTrip }: Shape) => (roundTrip ? [...points, points[0]] : points);
+
+/** A line with its corners rounded off, the way a drone takes them. */
+function rounded(line: Spot[]): Spot[] {
+  let out = evenly(line, FLY_ROUND);
+  for (let pass = 0; pass < 6; pass++) {
+    out = out.map((p, i) =>
+      i === 0 || i === out.length - 1
+        ? p
+        : {
+            x: (out[i - 1].x + 2 * p.x + out[i + 1].x) / 4,
+            y: (out[i - 1].y + 2 * p.y + out[i + 1].y) / 4,
+          }
+    );
+  }
+  return out;
+}
+
+/** What's drawn: one line for each leg, in order. A flight is one line, since
+ * it never stops at a point. */
+export function legsOf(shape: Shape): Spot[][] {
+  const { kind, points, streets, roundTrip } = shape;
   if (points.length < 2) return [];
-  if (kind === 'Fly' && !streets) return [curve(points, roundTrip)];
-  const stops = roundTrip ? [...points, points[0]] : points;
-  const follow = kind === 'Drive' || streets;
-  return stops.slice(1).map((to, i) => (follow ? alongRoads(stops[i], to) : [stops[i], to]));
+  if (kind === 'Fly') {
+    return [streets ? rounded(throughRoads(stopsOf(shape)).flatMap(way => way.line)) : curve(points, roundTrip)];
+  }
+  const stops = stopsOf(shape);
+  if (kind === 'Drive' || streets) return throughRoads(stops).map(way => way.line);
+  return stops.slice(1).map((to, i) => [stops[i], to]);
+}
+
+/** The first point of a route by road that no road joins to the one before
+ * it, or -1. */
+export function cutOff(shape: Shape): number {
+  if (shape.points.length < 2 || (shape.kind !== 'Drive' && !shape.streets)) return -1;
+  const at = throughRoads(stopsOf(shape)).findIndex(way => !way.joined);
+  return at < 0 ? -1 : (at + 1) % shape.points.length;
+}
+
+/** Where a drive goes: its stops, and between them the middle of each road it
+ * takes, so the game's driver has only one way to go. */
+function driveOf(stops: Spot[]): Spot[] {
+  const out: Spot[] = [stops[0]];
+  throughRoads(stops).forEach((way, i) => {
+    for (const p of way.middles) {
+      const near = (q: Spot) => metresBetween(p, q) < DRIVE_APART;
+      if (!near(out[out.length - 1]) && !near(stops[i + 1])) out.push(p);
+    }
+    out.push(stops[i + 1]);
+  });
+  return out;
 }
 
 /** What's saved: the places the game is sent to, in the game's coordinates. */
 export function pathOf(shape: Shape): Spot[] {
-  const drawn = legsOf(shape);
-  if (drawn.length === 0) return [];
+  if (shape.points.length < 2) return [];
   let path: Spot[];
-  if (shape.kind === 'Fly') {
-    const line = drawn.flat();
+  if (shape.kind === 'Drive') {
+    path = driveOf(stopsOf(shape));
+  } else if (shape.kind === 'Fly') {
+    const line = legsOf(shape).flat();
     path = evenly(line, Math.max(FLY_STEP, lengthOf(line) / FLY_MOST));
     // A flight that closes goes straight on from its last stop to its first.
     if (shape.roundTrip && path.length > 3) path.pop();
   } else {
-    const step = shape.kind === 'Drive' ? DRIVE_STEP : WALK_STEP;
     // On foot and off the streets the game finds its own way: a place half
     // way along a straight line could be inside a building.
-    const split = shape.kind === 'Drive' || shape.streets;
-    path = drawn.flatMap((leg, i) => (split ? evenly(leg, step) : leg).slice(i === 0 ? 0 : 1));
+    path = legsOf(shape).flatMap((leg, i) => (shape.streets ? evenly(leg, WALK_STEP) : leg).slice(i === 0 ? 0 : 1));
   }
   return path.map(toGame);
 }

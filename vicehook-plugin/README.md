@@ -33,6 +33,7 @@ These are the actions today:
 {"action": "seat_in_vehicle", "model": "10880000000000000001", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.57}
 {"action": "drive_to_coord", "x": 123.4, "y": -987.6, "z": 12.0, "speed": 15.0}
 {"action": "drive_stop"}
+{"action": "drive_route", "path": "0,0,0 300,0,0 300,300,0", "speed": 15.0, "driving_style": 786603, "loop": false}
 {"action": "get_drive"}
 {"action": "walk_to_coord", "x": 123.4, "y": -987.6, "speed": 1.5}
 {"action": "get_walk"}
@@ -49,7 +50,9 @@ no ground ever loads they go back where they were and the answer is
 itself is in `landing.h`. Weather `name` is one of
 the ids in Kerosene's `src/weather_types.inc` (e.g. `am_clear`,
 `am_sunny`, `am_overcast`, `am_rain`) — real id strings from the game's
-own `weather.xml`, not guesses. `get_weapon` returns whichever single
+own `weather.xml`, not guesses. It's kept until another is asked for: with `frozen`
+true it's also put back when something else changes it (`weather.h`). The answer's
+`message` says when the game kept its own. `get_weapon` returns whichever single
 weapon is currently equipped (not a full loadout or ammo count) as
 `weapon_hash` in its result; `give_weapon` re-equips that same hash
 later via ViceHook's own `giveWeapon` helper, not a raw native call.
@@ -63,8 +66,11 @@ on/off "clear wanted level" toggle.
 optional `ease` (0.02-0.6, default 0.18) is how closely the camera follows its
 path, and so how much it rounds off the corners between stops.
 `freecam_set` sends it on: `ms` is how long to take getting there, at an even
-speed, and `"cut": true` puts it there at once. Angles are degrees, there's no
-roll, and turning always goes the short way round. Movement goes by the clock,
+speed, and `"cut": true` puts it there at once. Angles are degrees, `roll` leans
+to the right, and turning always goes the short way round. `"smooth": true` flies
+there like a drone: given the pose after it (`next_x`, `next_y`, ... and `next_ms`)
+it passes this one without a corner, and without one it comes to rest. `look_x`,
+`look_y` and `look_z` are a spot to keep in the middle whatever the angles say. Movement goes by the clock,
 so a flight is the same at 30 fps as at 144. The world loads around the camera
 as it goes. Nothing is paused: every other ped, vehicle and driver carries on,
 and only the player's own ped is frozen, hidden and non-collidable. There's no
@@ -88,6 +94,11 @@ a literal `"` (this plugin's command parser does no escaping).
 there's one beside the point. `survey_ground` takes the player to a spot and answers how high
 the ground is (`z`) and the highest thing within `reach` metres along the line `dx`, `dy`
 (`top`). `seat_in_vehicle` takes `"road": true` in place of `z` to start on the nearest road.
+
+`drive_route` drives through every point of `path` without stopping at any but
+the last, and goes round again when `loop` is true. Each point is taken on the
+lane that goes the route's way. A car that's stuck is sent to the next point,
+then put back on the road. `get_drive` counts the metres left on all of it.
 
 `drive_to_coord` hands the player's *current* car to the game's own AI
 driver, which follows the roads there and stops. It fails clearly
@@ -137,7 +148,8 @@ sees it, so the camera keeps still, in every layer. This hasn't been run in game
 of doing it is ViceHook's, which was.
 On the map: scroll to zoom, drag to move, click a place or any spot.
 
-`hud.h` is the menu, `hud_draw.h` the drawing and `hud_link.h` the link to
+`hud_plan.h` is the route planner and `route.h` the roads and the way along them, the
+same as the app's. `hud.h` is the menu, `hud_draw.h` the drawing and `hud_link.h` the link to
 the app, which does the recording and saving
 (`src-tauri/src/hud_bridge.rs`). The app puts the pictures, typeface and
 lists in a `vicebench-hud` folder beside the plugin the first time it runs

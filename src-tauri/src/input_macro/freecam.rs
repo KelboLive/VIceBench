@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::control::{Control, End};
 use super::scene::CamWaypoint;
-use crate::vicehook_plugin::CamMove;
+use crate::vicehook_plugin::{CamMove, CamPose};
 
 /// A leg is never quicker or slower than this, whatever its timestamps say.
 const MIN_LEG: Duration = Duration::from_millis(500);
@@ -26,6 +26,8 @@ pub struct FlyOptions {
     pub loop_for: Option<Duration>,
     /// How closely the camera follows its path. `None` is the plugin's own.
     pub ease: Option<f32>,
+    /// Fly it like a drone ([`super::scene::Macro::cam_smooth`]).
+    pub smooth: bool,
 }
 
 /// The plugin's camera, or a test's.
@@ -33,6 +35,19 @@ pub(crate) trait Camera {
     fn start(&mut self, at: &CamWaypoint) -> anyhow::Result<()>;
     fn send(&mut self, to: &CamWaypoint, how: CamMove) -> anyhow::Result<()>;
     fn stop(&mut self) -> anyhow::Result<()>;
+}
+
+/// Where a stop puts the camera.
+pub(crate) fn pose(at: &CamWaypoint) -> CamPose {
+    CamPose {
+        x: at.x,
+        y: at.y,
+        z: at.z,
+        pitch: at.pitch,
+        yaw: at.yaw,
+        roll: at.roll,
+        looks_at: at.looks_at.map(|s| (s.x, s.y, s.z.unwrap_or(at.z))),
+    }
 }
 
 fn leg(from: &CamWaypoint, to: &CamWaypoint) -> Duration {
@@ -120,7 +135,7 @@ fn follow(
         if back && let Some(&(_, last)) = legs.last() {
             legs.push((first, last));
         }
-        for (to, over_time) in legs {
+        for (i, &(to, over_time)) in legs.iter().enumerate() {
             if over() {
                 return End::Completed;
             }
@@ -131,7 +146,14 @@ fn follow(
             // from here rather than rushing to catch up.
             let now = Instant::now();
             due = due.max(now.checked_sub(MIN_LEG).unwrap_or(now)) + over_time;
-            if let Some(end) = send(to, CamMove::Glide(over_time)) {
+            // The next lap starts where this one ends, or cuts back.
+            let next = legs.get(i + 1).or(if back { legs.first() } else { None });
+            let how = if options.smooth {
+                CamMove::Drone(over_time, next.map(|&(at, over)| (pose(at), over)))
+            } else {
+                CamMove::Glide(over_time)
+            };
+            if let Some(end) = send(to, how) {
                 return end;
             }
             if let Some(end) = control.wait_until(until.map_or(due, |t| due.min(t))) {
@@ -184,6 +206,12 @@ mod tests {
             self.log.push(match how {
                 CamMove::Glide(over) => format!("{} in {}", to.x, over.as_millis()),
                 CamMove::Cut => format!("cut {}", to.x),
+                CamMove::Drone(over, next) => format!(
+                    "{} in {} then {:?}",
+                    to.x,
+                    over.as_millis(),
+                    next.map(|(at, _)| at.x)
+                ),
             });
             if let Some((n, control)) = &self.stop_after
                 && self.log.len() > *n
@@ -267,6 +295,25 @@ mod tests {
         };
         fly(&orbit, &options, &Control::for_test(), &mut camera);
         assert_eq!(camera.log[4], "1 in 500", "{:?}", camera.log);
+    }
+
+    #[test]
+    fn a_drone_always_knows_where_it_goes_next() {
+        let mut camera = Fake::default();
+        let options = FlyOptions {
+            smooth: true,
+            ..FlyOptions::default()
+        };
+        fly(&line(), &options, &Control::for_test(), &mut camera);
+        assert_eq!(
+            camera.log,
+            [
+                "start 1",
+                "2 in 500 then Some(3.0)",
+                "3 in 600 then None",
+                "stop"
+            ]
+        );
     }
 
     #[test]

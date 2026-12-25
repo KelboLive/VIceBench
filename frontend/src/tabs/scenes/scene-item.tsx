@@ -26,7 +26,7 @@ export function SceneItem({
   onBenchmark,
   onDrive,
   onFly,
-  onExport,
+  onShare,
   onDelete,
   onStartRename,
   onCommitRename,
@@ -54,8 +54,8 @@ export function SceneItem({
   onDrive: () => void;
   /** The camera flies the scene's stops once, without measuring. */
   onFly: () => void;
-  /** Export this scene to a file someone else can import. */
-  onExport: () => void;
+  /** Show the ways to give it to somebody. */
+  onShare: () => void;
   onDelete: () => void;
   onStartRename: () => void;
   onCommitRename: (newName: string) => void;
@@ -75,7 +75,7 @@ export function SceneItem({
       ? [{ label: scene.on_foot ? 'Walk the route' : 'Drive the route', onClick: onDrive }]
       : []),
     { label: 'Rename', onClick: onStartRename },
-    { label: 'Share as a file…', onClick: onExport },
+    { label: 'Share…', onClick: onShare },
     { label: 'Delete…', onClick: onDelete, danger: true },
   ];
 

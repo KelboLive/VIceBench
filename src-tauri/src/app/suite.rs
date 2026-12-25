@@ -554,7 +554,7 @@ impl App {
                 );
             }
             Ok((installed, skipped)) => {
-                self.scenes = input_macro::Macro::list(&self.config.scenes_dir_abs());
+                self.refresh_scenes_preserving_selection();
                 let msg = if skipped.is_empty() {
                     format!("Installed {installed} reference scene(s).")
                 } else {
@@ -587,7 +587,7 @@ impl App {
                 );
             }
             Ok((installed, skipped)) => {
-                self.scenes = input_macro::Macro::list(&self.config.scenes_dir_abs());
+                self.refresh_scenes_preserving_selection();
                 let msg = if skipped.is_empty() {
                     format!("Installed {installed} route(s).")
                 } else {

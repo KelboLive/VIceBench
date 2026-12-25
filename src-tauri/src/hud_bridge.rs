@@ -27,7 +27,8 @@ use std::{
 use crate::{
     app::{App, MessageKind},
     commands::{SharedApp, scenes},
-    input_macro::{Macro, SceneState},
+    input_macro::{DriveStyle, Hotkey, Macro, SceneState},
+    scene_plan::{PlanKind, PlanLook, PlanPoint, ScenePlan},
 };
 
 const FOLDER: &str = "vicebench-hud";
@@ -45,12 +46,16 @@ macro_rules! assets {
 }
 /// Everything the HUD draws with; `tools/hud-assets/make.py` makes them.
 const ASSETS: &[(&str, &[u8])] = assets![
+    "button-soft.png",
     "button.png",
     "check.png",
+    "eye.png",
     "field.png",
     "font-bold.ttf",
     "font-license.txt",
     "font-medium.ttf",
+    "icon-climb-on.png",
+    "icon-climb.png",
     "icon-close-on.png",
     "icon-close.png",
     "icon-discard-on.png",
@@ -63,16 +68,32 @@ const ASSETS: &[(&str, &[u8])] = assets![
     "icon-god.png",
     "icon-goto-on.png",
     "icon-goto.png",
+    "icon-height-on.png",
+    "icon-height.png",
+    "icon-lean-on.png",
+    "icon-lean.png",
+    "icon-look-on.png",
+    "icon-look.png",
+    "icon-loop-on.png",
+    "icon-loop.png",
     "icon-orbit-on.png",
     "icon-orbit.png",
     "icon-places-on.png",
     "icon-places.png",
     "icon-preview-on.png",
     "icon-preview.png",
+    "icon-route-on.png",
+    "icon-route.png",
     "icon-search-on.png",
     "icon-search.png",
+    "icon-speed-on.png",
+    "icon-speed.png",
     "icon-start-on.png",
     "icon-start.png",
+    "icon-streets-on.png",
+    "icon-streets.png",
+    "icon-tilt-on.png",
+    "icon-tilt.png",
     "icon-vehicle-on.png",
     "icon-vehicle.png",
     "icon-walk-on.png",
@@ -88,21 +109,33 @@ const ASSETS: &[(&str, &[u8])] = assets![
     "key-3.png",
     "left-dim.png",
     "left.png",
+    "line-edge.png",
+    "line-soft.png",
+    "line.png",
     "logo.png",
     "map-bar.png",
     "map-button.png",
+    "map-frame.png",
     "map-panel.png",
     "map.jpg",
+    "mover.png",
     "pin.png",
     "place.png",
     "playhead.png",
+    "point-end.png",
+    "point-on.png",
+    "point-start.png",
+    "point.png",
     "pointer.png",
     "record.png",
     "recording.png",
     "right-dim.png",
     "right.png",
+    "roads.txt",
     "row-place.png",
     "row.png",
+    "segment.png",
+    "segments.png",
     "shade-foot.png",
     "shade-left.png",
     "star-off.png",
@@ -167,6 +200,9 @@ pub(crate) struct Bridge {
     /// The last mapped place the player was sent to, and where they landed.
     place: Option<(String, Spot)>,
     setup: Setup,
+    /// How many routes planned in the game were saved, and the last one's name:
+    /// the HUD's sign that one was.
+    planned: (u32, String),
     beat: u64,
     written: Option<(String, Instant)>,
     /// The folder the assets and catalog were last put in, and the catalog's
@@ -195,6 +231,55 @@ fn spot(fields: &Fields) -> Option<Spot> {
         y: read("y")?,
         z: read("z")?,
         heading: read("heading")?,
+    })
+}
+
+fn point(text: &str) -> Option<PlanPoint> {
+    let (x, y) = text.split_once(',')?;
+    Some(PlanPoint {
+        x: x.parse().ok()?,
+        y: y.parse().ok()?,
+    })
+}
+
+/// A route planned on the map in the game.
+fn plan(fields: &Fields) -> Result<ScenePlan, String> {
+    let text = |key: &str| fields.get(key).map(String::as_str).unwrap_or_default();
+    let path: Option<Vec<PlanPoint>> = text("path").split_whitespace().map(point).collect();
+    let vehicle = number::<u64>(fields, "vehicle").and_then(|key| {
+        crate::vehicle_catalog::all()
+            .iter()
+            .find(|v| v.model_key == key)
+            .map(|v| v.name.clone())
+    });
+    Ok(ScenePlan {
+        name: text("name").to_string(),
+        kind: match text("kind") {
+            "drive" => PlanKind::Drive,
+            "walk" => PlanKind::Walk,
+            "fly" => PlanKind::Fly,
+            other => return Err(format!("the HUD planned something unknown: {other:?}")),
+        },
+        path: path.ok_or("The route didn't come through. Try again")?,
+        speed: number(fields, "speed").unwrap_or(15.0),
+        style: match text("style") {
+            "Fast" => DriveStyle::Fast,
+            "Getaway" => DriveStyle::Getaway,
+            _ => DriveStyle::Calm,
+        },
+        vehicle,
+        height: number(fields, "height").unwrap_or(40.0),
+        tilt: number(fields, "tilt").unwrap_or(0.0),
+        look: match text("look") {
+            "spot" => PlanLook::Spot,
+            "sides" => PlanLook::Sides,
+            "around" => PlanLook::Around,
+            _ => PlanLook::Ahead,
+        },
+        spot: point(text("spot")),
+        end_height: number(fields, "end_height"),
+        lean: text("lean") == "1",
+        weather: text("weather").to_string(),
     })
 }
 
@@ -297,14 +382,16 @@ fn catalog(app: &App) -> String {
     out
 }
 
+fn name_taken(app: &App, name: &str) -> bool {
+    app.scenes
+        .iter()
+        .any(|(_, m)| m.name.eq_ignore_ascii_case(name))
+        || scenes::scene_name_collision(app, name).is_some()
+}
+
 /// "Orbit 3": the first number no saved scene has.
 fn free_name(app: &App, prefix: &str) -> String {
-    let taken = |name: &str| {
-        app.scenes
-            .iter()
-            .any(|(_, m)| m.name.eq_ignore_ascii_case(name))
-            || scenes::scene_name_collision(app, name).is_some()
-    };
+    let taken = |name: &str| name_taken(app, name);
     (1..)
         .map(|n| format!("{prefix} {n}"))
         .find(|name| !taken(name))
@@ -349,6 +436,9 @@ impl Bridge {
                 legs.join(",")
             );
         }
+        if self.planned.0 > 0 {
+            let _ = writeln!(out, "planned={}|{}", self.planned.0, plain(&self.planned.1));
+        }
         let menu = app.config.game_menu_hotkey.as_deref().unwrap_or_default();
         // 0 is no key at all: the menu stays shut.
         let _ = write!(
@@ -357,21 +447,15 @@ impl Bridge {
             virtual_key(menu).unwrap_or(0),
             crate::input_macro::key_cap(menu)
         );
-        for (name, label) in [
-            ("record", app.input.hotkey_label()),
-            ("add", app.input.cam_waypoint_hotkey_label()),
-            ("undo", app.input.undo_cam_waypoint_hotkey_label()),
-            ("longer", app.input.cam_waypoint_leg_increase_hotkey_label()),
-            (
-                "shorter",
-                app.input.cam_waypoint_leg_decrease_hotkey_label(),
-            ),
+        for (name, hotkey) in [
+            ("record", Hotkey::Record),
+            ("add", Hotkey::AddStop),
+            ("undo", Hotkey::UndoStop),
+            ("longer", Hotkey::LongerLeg),
+            ("shorter", Hotkey::ShorterLeg),
         ] {
-            let _ = writeln!(
-                out,
-                "{name}={}",
-                crate::input_macro::key_cap(&label.unwrap_or_default())
-            );
+            let label = app.input.hotkeys().label(hotkey).unwrap_or_default();
+            let _ = writeln!(out, "{name}={label}");
         }
         out
     }
@@ -573,13 +657,50 @@ impl Bridge {
                     "Your next camera route will start from here"
                 });
             }
+            Some("try_plan") => {
+                scenes::try_plan_inner(app, plan(request)?)?;
+            }
+            Some("plan") => {
+                let mut plan = plan(request)?;
+                {
+                    let a = crate::commands::lock_app(app);
+                    if name_taken(&a, &plan.name) {
+                        // "Ocean Beach drive 2": the one without a number is the first.
+                        plan.name = (2..)
+                            .map(|n| format!("{} {n}", plan.name))
+                            .find(|name| !name_taken(&a, name))
+                            .unwrap_or_default();
+                    }
+                }
+                let name = plan.name.clone();
+                scenes::plan_scene_inner(app, plan)?;
+                self.planned = (self.planned.0 + 1, name.clone());
+                scenes::toast_in_game(app, format!("Saved as {}", name.replace('"', "'")));
+            }
+            // The route that was just saved, to be pasted into a chat.
+            Some("share") => {
+                let name = self.planned.1.clone();
+                scenes::copy_scene_file_inner(app, &name)?;
+                let needs_heights = crate::commands::lock_app(app)
+                    .scenes
+                    .iter()
+                    .any(|(_, m)| m.name == name && m.needs_heights());
+                also = Some(if needs_heights {
+                    "Copied. Paste it with Ctrl+V. Fly it once first, and whoever gets it waits less"
+                } else {
+                    "Copied. Paste it into Discord or an email with Ctrl+V"
+                });
+            }
             Some("arrived") => {
                 self.place = request.get("place").cloned().zip(at);
                 return Ok(false);
             }
             Some("setup") => {
                 let setup = &mut self.setup;
-                setup.weather = request.get("weather").cloned().or(setup.weather.take());
+                // Nothing after the = is the game's own weather again.
+                if let Some(weather) = request.get("weather") {
+                    setup.weather = Some(weather.clone()).filter(|w| !w.is_empty());
+                }
                 setup.wanted = number::<u8>(request, "wanted")
                     .map(|w| w.min(5))
                     .or(setup.wanted);
@@ -813,6 +934,55 @@ mod tests {
     }
 
     #[test]
+    fn a_route_planned_in_the_game_becomes_a_scene() {
+        let scenes_dir = tempfile::tempdir().unwrap();
+        let app = hermetic_app();
+        app.lock().unwrap().config.scenes_dir = scenes_dir.path().to_path_buf();
+        let mut bridge = Bridge::default();
+        let car = &crate::vehicle_catalog::all()[0];
+        let drive = format!(
+            "action=plan\nkind=drive\nname=Ocean Beach drive\npath=0.0,0.0 0.0,300.0 200.0,300.0\nspeed=22.2\nstyle=Fast\nvehicle={}\nweather=am_rain\n",
+            car.model_key
+        );
+        ask(&mut bridge, &app, &drive);
+        ask(&mut bridge, &app, &drive);
+        ask(
+            &mut bridge,
+            &app,
+            "action=plan\nkind=fly\nname=Port flight\npath=0,0 0,100 0,200\nspeed=15\nheight=40\nend_height=100\nlook=spot\nspot=50,50\n",
+        );
+        {
+            let a = app.lock().unwrap();
+            let named = |name: &str| {
+                a.scenes
+                    .iter()
+                    .find(|(_, m)| m.name == name)
+                    .unwrap()
+                    .1
+                    .clone()
+            };
+            named("Ocean Beach drive 2");
+            let scene = named("Ocean Beach drive");
+            assert_eq!(scene.drive_style, DriveStyle::Fast);
+            assert_eq!(scene.waypoints.len(), 3);
+            let state = scene.scene_state.unwrap();
+            assert_eq!(state.vehicle_model_key, Some(car.model_key));
+            assert_eq!(state.weather, "am_rain");
+            let flight = named("Port flight");
+            assert_eq!(flight.cam_waypoints[2].above_ground, Some(100.0));
+            assert_eq!(flight.cam_waypoints[0].looks_at.unwrap().x, 50.0);
+            assert!(bridge.state(&a).contains("planned=3|Port flight\n"));
+        }
+        // Trying one saves nothing.
+        ask(&mut bridge, &app, &drive.replace("=plan", "=try_plan"));
+        assert_eq!(app.lock().unwrap().scenes.len(), 3);
+        for bad in ["path=1,2 x,4\n", "path=1,2 3,4\nkind=swim\n"] {
+            let request = parse(&format!("action=plan\nname=No\nkind=walk\n{bad}"));
+            assert!(bridge.answer(&app, &request).is_err());
+        }
+    }
+
+    #[test]
     fn the_state_carries_the_routes_legs() {
         let app = hermetic_app();
         with_route(&app, &[3000, 4250]);
@@ -845,6 +1015,14 @@ mod tests {
         assert!(!bridge.tick(&app).unwrap());
         assert!(!folder.join("request.txt").exists());
         assert_eq!(bridge.setup.wanted, Some(4));
+
+        // Given back to the game: the next scenes don't ask for one.
+        ask(&mut bridge, &app, "action=setup\nweather=am_rain\n");
+        assert_eq!(bridge.setup.weather.as_deref(), Some("am_rain"));
+        ask(&mut bridge, &app, "action=setup\nwanted=2\n");
+        assert!(bridge.setup.weather.is_some());
+        ask(&mut bridge, &app, "action=setup\nweather=\n");
+        assert_eq!(bridge.setup.weather, None);
     }
 
     #[test]

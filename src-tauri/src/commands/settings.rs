@@ -365,6 +365,18 @@ pub fn write_settings_raw(app: State<'_, SharedApp>, text: String) -> Result<App
 
 // ── App settings ────────────────────────────────────────────────────────
 
+/// Why the layer can't be changed right now: the game that's open, or about to
+/// be, was started for a run, and it's watched by the layer's program.
+fn layer_has_to_stay(guard: &App) -> Option<&'static str> {
+    if guard.active_run.is_some() || guard.input.is_playing() || guard.suite_active {
+        Some("A benchmark or replay is running — change the layer once it finishes.")
+    } else if guard.pending_creator_run.is_some() {
+        Some("The game was started for a scene and is still open. Close it, then change the layer.")
+    } else {
+        None
+    }
+}
+
 pub(crate) fn set_runner_pick_inner(
     app: &SharedApp,
     runner: Option<LayerId>,
@@ -383,10 +395,8 @@ pub(crate) fn set_runner_pick_inner(
         // Switching the runner re-points the monitor at a new target exe, which
         // detaches it from whatever game is being benchmarked right now and
         // would silently stop collecting frame data mid-run.
-        if guard.active_run.is_some() || guard.input.is_playing() {
-            refused = Some(
-                "A benchmark or replay is running — change the layer once it finishes.".to_string(),
-            );
+        if let Some(why) = layer_has_to_stay(&guard) {
+            refused = Some(why.to_string());
             None
         } else {
             guard.config.runner = runner;
@@ -457,7 +467,7 @@ pub(crate) fn set_runner_pick_inner(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_runner_pick(
     app: State<'_, SharedApp>,
     runner: Option<LayerId>,
@@ -494,11 +504,16 @@ pub fn save_app_config(
         // Saving re-points the monitor at the (possibly new) target exe, which
         // detaches it from whatever game is being benchmarked right now and
         // would silently stop collecting frame data mid-run.
-        if guard.active_run.is_some() || guard.input.is_playing() {
+        if guard.active_run.is_some() || guard.input.is_playing() || guard.suite_active {
             refused = Some(
                 "A benchmark or replay is running — save app settings once it finishes."
                     .to_string(),
             );
+            None
+        } else if config.runner != guard.config.runner
+            && let Some(why) = layer_has_to_stay(&guard)
+        {
+            refused = Some(why.to_string());
             None
         } else {
             guard.config = config;
@@ -512,59 +527,19 @@ pub fn save_app_config(
             // truthful.
             guard.refresh_game_scan();
             crate::plugin_install::follow_layer(&mut guard);
-            if let Some(runner) = guard.config.active_runner() {
-                guard.monitor.set_caption_marker(runner.caption_marker());
-            }
-            if let Some(msg) = guard
-                .input
-                .set_hotkey(guard.config.recording_hotkey.as_deref())
-            {
-                hotkey_warnings.push(msg);
-            }
-            if let Some(msg) = guard
-                .input
-                .set_hud_hotkey(guard.config.hud_hotkey.as_deref())
-            {
-                hotkey_warnings.push(msg);
-            }
-            if let Some(msg) = guard
-                .input
-                .set_game_menu_hotkey(guard.config.game_menu_hotkey.as_deref())
-            {
-                hotkey_warnings.push(msg);
-            }
-            if let Some(msg) = guard
-                .input
-                .set_cam_waypoint_hotkey(guard.config.cam_waypoint_hotkey.as_deref())
-            {
-                hotkey_warnings.push(msg);
-            }
-            if let Some(msg) = guard
-                .input
-                .set_undo_cam_waypoint_hotkey(guard.config.undo_cam_waypoint_hotkey.as_deref())
-            {
-                hotkey_warnings.push(msg);
-            }
-            if let Some(msg) = guard.input.set_cam_waypoint_leg_increase_hotkey(
-                guard.config.cam_waypoint_leg_increase_hotkey.as_deref(),
-            ) {
-                hotkey_warnings.push(msg);
-            }
-            if let Some(msg) = guard.input.set_cam_waypoint_leg_decrease_hotkey(
-                guard.config.cam_waypoint_leg_decrease_hotkey.as_deref(),
-            ) {
-                hotkey_warnings.push(msg);
-            }
-            if let Some(msg) = guard.input.set_freecam_overlay_detail_hotkey(
-                guard.config.freecam_overlay_detail_hotkey.as_deref(),
-            ) {
-                hotkey_warnings.push(msg);
-            }
+            hotkey_warnings = guard.input.hotkeys().follow(&guard.config);
             guard.input.set_mid_idle_trim_ms(
                 (guard.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64,
             );
-            let target_exe = guard.config.target_exe.clone();
-            guard.monitor.set_exe_name(target_exe);
+            // A game started for a scene is watched as that scene's layer until
+            // it closes, and these are put back then.
+            if guard.pending_creator_run.is_none() {
+                if let Some(runner) = guard.config.active_runner() {
+                    guard.monitor.set_caption_marker(runner.caption_marker());
+                }
+                let target_exe = guard.config.target_exe.clone();
+                guard.monitor.set_exe_name(target_exe);
+            }
             let vram_adapter_index = guard.config.vram_adapter_index;
             guard.monitor.set_vram_adapter(vram_adapter_index);
             let presentmon_exe = guard.config.presentmon();
@@ -572,13 +547,19 @@ pub fn save_app_config(
             guard
                 .monitor
                 .set_presentmon(presentmon_exe, presentmon_template);
-            guard.run_store = crate::run_record::RunStore::new(guard.config.output_dir_abs());
+            guard.open_stores();
             guard.settings_path = guard.config.resolve_settings_ini_path();
             let ini_read = match (guard.config.active_runner(), guard.settings_path.as_deref()) {
                 (Some(runner), Some(path)) => Some((runner, path.to_path_buf())),
                 _ => None,
             };
-            Some((guard.config.clone(), guard.run_store.clone(), ini_read))
+            Some((
+                guard.config.scenes_dir_abs(),
+                guard.run_store.clone(),
+                guard.ab_store.clone(),
+                guard.watch_store.clone(),
+                ini_read,
+            ))
         }
     };
     if let Some(msg) = refused {
@@ -591,11 +572,14 @@ pub fn save_app_config(
     // (WMI is a blocking query). Applied below only if the user hasn't typed
     // their own label (see `driver_label_is_manual`'s doc).
     let driver_label = crate::wmi::driver_version_label(&hardware.gpu_name);
-    let (config, run_store, ini_read) = io.expect("not refused, so the io plan exists");
+    let (scenes_dir, run_store, ab_store, watch_store, ini_read) =
+        io.expect("not refused, so the io plan exists");
     // Phase 2 (UNLOCKED): the blocking persist + catalog refresh + ini read.
     let save_result = crate::commands::save_config(&app);
     let history = run_store.list();
-    let scenes = crate::input_macro::Macro::list(&config.scenes_dir_abs());
+    let (ab_tests, ab_tests_unreadable) = ab_store.list_with_failures();
+    let (watches, watches_unreadable) = watch_store.list_with_failures();
+    let scenes = crate::input_macro::Macro::list(&scenes_dir);
     let loaded = ini_read.map(|(r, path)| settings_ini::load(r, &path));
     // Phase 3 (locked): apply the outcomes and report once. One message slot
     // per snapshot: collect everything that went wrong and report it once, so
@@ -606,7 +590,11 @@ pub fn save_app_config(
             warnings.push(e);
         }
         a.history = Arc::new(history);
-        a.scenes = scenes;
+        a.ab_tests = ab_tests;
+        a.ab_tests_unreadable = ab_tests_unreadable;
+        a.watches = watches;
+        a.watches_unreadable = watches_unreadable;
+        a.publish_scenes(scenes);
         match loaded {
             // Still the same file: edits to it that aren't saved yet stay.
             Some(Ok(_))

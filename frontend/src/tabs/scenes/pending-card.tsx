@@ -346,7 +346,7 @@ export function PendingCard(props: {
         <h3 className="m-0">Pending scene</h3>
         {props.isFreecam && (
           <span className="ml-8">
-            <Tooltip content="This scene was started with Start Freecam Scene — fly to a view in the game, then add a camera waypoint. On playback the camera glides smoothly between them in order.">
+            <Tooltip content="This is a camera route: fly to a view in the game, then add a camera waypoint. On playback the camera glides smoothly between them in order.">
               <Pill tone="accent">Freecam · {pending.cam_waypoint_count} waypoints</Pill>
             </Tooltip>
           </span>

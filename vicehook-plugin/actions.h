@@ -5,6 +5,7 @@
 #include "landing.h"
 #include "main.h"
 #include "natives.h"
+#include "weather.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,17 +13,9 @@
 
 namespace actions {
 
-inline Hash hashOf(const std::string& name) { return MISC::GET_HASH_KEY(reinterpret_cast<Any>(name.c_str())); }
+inline Hash hashOf(const std::string& name) { return weather::joaat(name.c_str()); }
 
-// SET_WEATHER_TYPE's flags are (now, persist, over time, seconds, clouds, -),
-// as Kerosene read them from the game's own handler. Both of the first two
-// have to be on: "now" alone is ignored for a weather outside the current
-// cycle, which is every am_ one, and with all of them off, as this plugin
-// used to pass, the call does nothing at all.
-inline void setWeather(const std::string& name, bool frozen) {
-    MISC::SET_WEATHER_TYPE(hashOf(name), TRUE, TRUE, FALSE, 0.0f, 2, FALSE);  // 2: the clouds change at once too
-    MISC::_SET_WEATHER_TYPE_FROZEN(frozen ? TRUE : FALSE);
-}
+inline void setWeather(const std::string& name, bool hold) { weather::set(name, hold); }
 
 // The raise only ever raises, so clear first.
 inline void setWanted(const Entity& player, int level) {

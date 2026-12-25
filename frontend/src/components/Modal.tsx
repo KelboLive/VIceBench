@@ -9,12 +9,11 @@
  * elements, focuses the first one on open (a caller can still steal focus
  * elsewhere in its own effect — e.g. onto a search box — since this runs
  * before paint and that effect runs after), and restores focus to whatever
- * triggered the modal once it closes. No portal: every caller renders this
- * at a point in the tree with no `transform`/`filter` ancestor that would
- * break its `position: fixed` backdrop, so one isn't needed yet — add one if
- * a future caller's ancestor does.
+ * triggered the modal once it closes. Drawn into the page's
+ * body: inside a tab it would be under the bar above the tabs.
  */
 import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -81,7 +80,7 @@ export function Modal({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -96,6 +95,7 @@ export function Modal({
         {children}
         {footer && <div className="row modal-footer">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

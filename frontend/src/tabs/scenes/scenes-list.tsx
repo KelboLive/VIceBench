@@ -36,7 +36,7 @@ export interface ScenesListRow {
   onBenchmark: () => void;
   onDrive: () => void;
   onFly: () => void;
-  onExport: () => void;
+  onShare: () => void;
   onDelete: () => void;
   onStartRename: () => void;
   onCommitRename: (newName: string) => void;
@@ -109,7 +109,7 @@ export function ScenesList({
                 onBenchmark={row.onBenchmark}
                 onDrive={row.onDrive}
                 onFly={row.onFly}
-                onExport={row.onExport}
+                onShare={row.onShare}
                 onDelete={row.onDelete}
                 onStartRename={row.onStartRename}
                 onCommitRename={row.onCommitRename}

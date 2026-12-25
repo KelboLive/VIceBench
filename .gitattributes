@@ -42,3 +42,7 @@
 # frontend loads it through vite's JSON glob. Pin checkout to LF so the fixture
 # is byte-identical on every machine, matching what the writer emits.
 frontend/src/test-vectors/registry-snapshot.json text eol=lf
+
+# Read by two languages, byte for byte.
+vicehook-plugin/test/routes.txt text eol=lf
+src-tauri/hud-assets/roads.txt text eol=lf

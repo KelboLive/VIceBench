@@ -27,6 +27,7 @@ mod control;
 mod drive;
 mod freecam;
 mod freecam_pattern;
+mod hotkeys;
 mod look;
 mod playback;
 mod sampler;
@@ -36,19 +37,22 @@ mod timeline;
 pub(crate) use compiler::{CompileOptions, compile};
 pub use drive::DriveOptions;
 pub use freecam::FlyOptions;
+pub(crate) use freecam::pose as pose_at;
 pub use freecam_pattern::{
     DEFAULT_ORBIT_HEIGHT, DEFAULT_ORBIT_POINT_COUNT, DEFAULT_ORBIT_RADIUS, generate_orbit,
 };
+pub use hotkeys::{Hotkey, Hotkeys};
 pub(crate) use sampler::PositionSampler;
 pub use sampler::Standing;
 pub(crate) use scene::sanitize_filename;
 pub use scene::{
-    CamWaypoint, CreatorSettings, DriveStyle, Macro, MacroEventKind, SceneState, TimedEvent,
-    Waypoint,
+    CamTarget, CamWaypoint, CreatorSettings, DriveStyle, Macro, MacroEventKind, SceneState,
+    TimedEvent, Waypoint,
 };
 
-use codec::{key_from_name, key_name, to_kind};
+use codec::to_kind;
 use control::{Control, End};
+use hotkeys::{Heard, Listener};
 use look::LookCapture;
 use playback::player_loop;
 use timeline::{trim_leading_idle, trim_mid_idle};
@@ -222,11 +226,7 @@ pub struct Engine {
     /// a replay that silently drops its events surfaces instead of looking like
     /// it ran. Mirrors `listener_error`. Cleared at the start of each `play()`.
     playback_error: Arc<Mutex<Option<String>>>,
-    /// A global key (e.g. "F10") that starts/stops recording without
-    /// needing vicebench focused — so you never have to alt-tab away
-    /// from the game mid-drive to hit a button. `None` disables it. The
-    /// key press itself is swallowed, never recorded into the macro.
-    hotkey_name: Arc<Mutex<Option<String>>>,
+    hotkeys: Arc<Hotkeys>,
     hotkey_stopped: Arc<Mutex<Option<Macro>>>,
     hotkey_started: Arc<AtomicBool>,
     /// One-shot: a hotkey start was refused because a pending scene (or an
@@ -237,46 +237,6 @@ pub struct Engine {
     /// `poll_hotkey` tells the person why, distinctly from the pending-scene
     /// refusal above.
     hotkey_blocked_playback: Arc<AtomicBool>,
-    /// A second global key (e.g. "F9") that shows/hides the HUD overlay
-    /// without needing vicebench focused — so the overlay can be toggled
-    /// mid-drive without alt-tabbing out of the game. `None` disables it.
-    /// Like the recording hotkey, the press is swallowed, never recorded
-    /// into the macro. Each press bumps a counter the telemetry thread
-    /// drains; one drain = one toggle, so a press pair landing inside a
-    /// single poll can't double-fire the window.
-    hud_hotkey_name: Arc<Mutex<Option<String>>>,
-    /// Like the HUD hotkey, swallowed and never recorded. A press just bumps
-    /// a counter the telemetry thread drains and turns into an
-    /// `add_cam_waypoint` call — see [`Self::take_cam_waypoint_presses`].
-    cam_waypoint_hotkey_name: Arc<Mutex<Option<String>>>,
-    /// Undoes the most recently added camera waypoint — the hotkey
-    /// counterpart to `undo_cam_waypoint` (see [`crate::commands::scenes::
-    /// undo_cam_waypoint_inner`]), for correcting a stop captured in the
-    /// wrong spot without alt-tabbing back to the app. Same
-    /// swallowed/never-recorded treatment as the other hotkeys here.
-    undo_cam_waypoint_hotkey_name: Arc<Mutex<Option<String>>>,
-    /// Lengthens the most recently added camera waypoint's leg duration —
-    /// fine pacing control without alt-tabbing back to the app. Same
-    /// swallowed/never-recorded treatment as the other hotkeys here.
-    cam_waypoint_leg_increase_hotkey_name: Arc<Mutex<Option<String>>>,
-    /// The mirror of [`Self::cam_waypoint_leg_increase_hotkey_name`] —
-    /// shortens the last stop's leg duration by the same step.
-    cam_waypoint_leg_decrease_hotkey_name: Arc<Mutex<Option<String>>>,
-    /// Expands the HUD overlay's compact Freecam tile into its detailed
-    /// view — a display-only toggle the HUD window itself drains (see
-    /// [`Self::take_freecam_overlay_detail_toggle`]); no command is
-    /// involved, unlike every other hotkey here.
-    freecam_overlay_detail_hotkey_name: Arc<Mutex<Option<String>>>,
-    hud_toggles: Arc<AtomicU64>,
-    /// The key that opens the in-game menu. The plugin listens for it itself;
-    /// here it's only kept out of recordings, and stops one that's running so
-    /// the menu's own keys can't get in after it.
-    game_menu_hotkey_name: Arc<Mutex<Option<String>>>,
-    cam_waypoint_presses: Arc<AtomicU64>,
-    undo_cam_waypoint_presses: Arc<AtomicU64>,
-    cam_waypoint_leg_increase_presses: Arc<AtomicU64>,
-    cam_waypoint_leg_decrease_presses: Arc<AtomicU64>,
-    freecam_overlay_detail_toggles: Arc<AtomicU64>,
     /// Mid-recording idle-gap threshold in milliseconds, shared with the
     /// listener thread so the hotkey-triggered stop path can apply the
     /// same trimming as the manual Stop button. `0` disables it.
@@ -350,48 +310,22 @@ impl Engine {
         let recorder_cb = recorder.clone();
         let recording_blocked_cb = recording_blocked.clone();
         let listener_error_cb = listener_error.clone();
-        let hotkey_name = Arc::new(Mutex::new(None));
+        let hotkeys = Arc::new(Hotkeys::default());
+        let hotkeys_cb = hotkeys.clone();
         let hotkey_stopped = Arc::new(Mutex::new(None));
         let hotkey_started = Arc::new(AtomicBool::new(false));
         let hotkey_blocked = Arc::new(AtomicBool::new(false));
         let hotkey_blocked_playback = Arc::new(AtomicBool::new(false));
-        let hud_hotkey_name = Arc::new(Mutex::new(None));
-        let hud_toggles = Arc::new(AtomicU64::new(0));
-        let game_menu_hotkey_name = Arc::new(Mutex::new(None));
-        let game_menu_hotkey_cb = game_menu_hotkey_name.clone();
-        let cam_waypoint_hotkey_name = Arc::new(Mutex::new(None));
-        let cam_waypoint_presses = Arc::new(AtomicU64::new(0));
-        let undo_cam_waypoint_hotkey_name = Arc::new(Mutex::new(None));
-        let undo_cam_waypoint_presses = Arc::new(AtomicU64::new(0));
-        let cam_waypoint_leg_increase_hotkey_name = Arc::new(Mutex::new(None));
-        let cam_waypoint_leg_increase_presses = Arc::new(AtomicU64::new(0));
-        let cam_waypoint_leg_decrease_hotkey_name = Arc::new(Mutex::new(None));
-        let cam_waypoint_leg_decrease_presses = Arc::new(AtomicU64::new(0));
-        let freecam_overlay_detail_hotkey_name = Arc::new(Mutex::new(None));
-        let freecam_overlay_detail_toggles = Arc::new(AtomicU64::new(0));
         let mid_idle_trim_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let sampler = PositionSampler::default();
         let sampler_cb = sampler.clone();
         let looks = LookCapture::default();
         let looks_cb = looks.clone();
-        let hotkey_name_cb = hotkey_name.clone();
         let hotkey_stopped_cb = hotkey_stopped.clone();
         let hotkey_started_cb = hotkey_started.clone();
         let hotkey_blocked_cb = hotkey_blocked.clone();
         let hotkey_blocked_playback_cb = hotkey_blocked_playback.clone();
         let playback_active_cb = playback_active.clone();
-        let hud_hotkey_cb = hud_hotkey_name.clone();
-        let hud_toggles_cb = hud_toggles.clone();
-        let cam_waypoint_hotkey_cb = cam_waypoint_hotkey_name.clone();
-        let cam_waypoint_presses_cb = cam_waypoint_presses.clone();
-        let undo_cam_waypoint_hotkey_cb = undo_cam_waypoint_hotkey_name.clone();
-        let undo_cam_waypoint_presses_cb = undo_cam_waypoint_presses.clone();
-        let cam_waypoint_leg_increase_hotkey_cb = cam_waypoint_leg_increase_hotkey_name.clone();
-        let cam_waypoint_leg_increase_presses_cb = cam_waypoint_leg_increase_presses.clone();
-        let cam_waypoint_leg_decrease_hotkey_cb = cam_waypoint_leg_decrease_hotkey_name.clone();
-        let cam_waypoint_leg_decrease_presses_cb = cam_waypoint_leg_decrease_presses.clone();
-        let freecam_overlay_detail_hotkey_cb = freecam_overlay_detail_hotkey_name.clone();
-        let freecam_overlay_detail_toggles_cb = freecam_overlay_detail_toggles.clone();
         let mid_idle_trim_ms_cb = mid_idle_trim_ms.clone();
         // Spawn failure degrades instead of propagating: the only caller chain
         // (`App::new` -> `main.rs`) can't recover from a failing constructor,
@@ -410,10 +344,14 @@ impl Engine {
         } else if let Err(spawn_err) = std::thread::Builder::new()
             .name("vicebench-input-listener".into())
             .spawn(move || {
+                let mut listener = Listener::default();
                 let callback = move |event: Event| {
-                    if let EventType::KeyPress(k) = event.event_type {
-                        let wants = hotkey_name_cb.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                        if let Some(wants) = wants && key_name(k) == wants {
+                    // On every key, click and movement there is, before the
+                    // game gets it: nothing in here may take time.
+                    match listener.hear(&hotkeys_cb, event.event_type, Instant::now()) {
+                        Heard::Other => {}
+                        Heard::Nothing => return,
+                        Heard::Pressed(Hotkey::Record) => {
                             toggle_recording_hotkey(
                                 &recorder_cb,
                                 &recording_blocked_cb,
@@ -428,8 +366,7 @@ impl Engine {
                             );
                             return;
                         }
-                        let wants_menu = game_menu_hotkey_cb.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                        if let Some(wants) = wants_menu && key_name(k) == wants {
+                        Heard::Pressed(Hotkey::GameMenu) => {
                             stop_if_recording(
                                 &recorder_cb,
                                 &recording_blocked_cb,
@@ -440,64 +377,9 @@ impl Engine {
                             );
                             return;
                         }
-                        // The HUD-toggle hotkey gets the same treatment: a
-                        // matching press bumps the counter the telemetry
-                        // thread drains and is swallowed, never recorded.
-                        let wants_hud = hud_hotkey_cb.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                        if let Some(wants) = wants_hud && key_name(k) == wants {
-                            hud_toggles_cb.fetch_add(1, Ordering::Relaxed);
-                            return;
-                        }
-                        // Same treatment again for the camera-waypoint
-                        // hotkey: swallowed, never recorded, just bumps a
-                        // counter the telemetry thread drains into an
-                        // `add_cam_waypoint` call.
-                        let wants_cam = cam_waypoint_hotkey_cb
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .clone();
-                        if let Some(wants) = wants_cam && key_name(k) == wants {
-                            cam_waypoint_presses_cb.fetch_add(1, Ordering::Relaxed);
-                            return;
-                        }
-                        // Same again for the undo-last-waypoint hotkey.
-                        let wants_undo = undo_cam_waypoint_hotkey_cb
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .clone();
-                        if let Some(wants) = wants_undo && key_name(k) == wants {
-                            undo_cam_waypoint_presses_cb.fetch_add(1, Ordering::Relaxed);
-                            return;
-                        }
-                        // Same again for the two leg-nudge hotkeys.
-                        let wants_leg_up = cam_waypoint_leg_increase_hotkey_cb
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .clone();
-                        if let Some(wants) = wants_leg_up && key_name(k) == wants {
-                            cam_waypoint_leg_increase_presses_cb.fetch_add(1, Ordering::Relaxed);
-                            return;
-                        }
-                        let wants_leg_down = cam_waypoint_leg_decrease_hotkey_cb
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .clone();
-                        if let Some(wants) = wants_leg_down && key_name(k) == wants {
-                            cam_waypoint_leg_decrease_presses_cb.fetch_add(1, Ordering::Relaxed);
-                            return;
-                        }
-                        // The overlay-detail toggle: same treatment as the
-                        // HUD-toggle hotkey above (swallowed, counter-based),
-                        // but drained by the HUD window itself rather than
-                        // turned into a command — see
-                        // `take_freecam_overlay_detail_toggle`'s own doc
-                        // comment.
-                        let wants_detail = freecam_overlay_detail_hotkey_cb
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .clone();
-                        if let Some(wants) = wants_detail && key_name(k) == wants {
-                            freecam_overlay_detail_toggles_cb.fetch_add(1, Ordering::Relaxed);
+                        // The telemetry thread picks the rest up.
+                        Heard::Pressed(hotkey) => {
+                            hotkeys_cb.count(hotkey);
                             return;
                         }
                     }
@@ -535,24 +417,11 @@ impl Engine {
             playback_gen: Arc::new(AtomicU64::new(0)),
             listener_error,
             playback_error: Arc::new(Mutex::new(None)),
-            hotkey_name,
+            hotkeys,
             hotkey_stopped,
             hotkey_started,
             hotkey_blocked,
             hotkey_blocked_playback,
-            hud_hotkey_name,
-            hud_toggles,
-            game_menu_hotkey_name,
-            cam_waypoint_hotkey_name,
-            cam_waypoint_presses,
-            undo_cam_waypoint_hotkey_name,
-            undo_cam_waypoint_presses,
-            cam_waypoint_leg_increase_hotkey_name,
-            cam_waypoint_leg_increase_presses,
-            cam_waypoint_leg_decrease_hotkey_name,
-            cam_waypoint_leg_decrease_presses,
-            freecam_overlay_detail_hotkey_name,
-            freecam_overlay_detail_toggles,
             mid_idle_trim_ms,
             sampler,
             drive_plugin_dir: Arc::new(Mutex::new(None)),
@@ -603,33 +472,9 @@ impl Engine {
             .is_some()
     }
 
-    /// Sets (or, with `None`, disables) the global start/stop hotkey.
-    /// Takes a human-readable key name as used elsewhere in this module
-    /// (e.g. "F10", "F6"). A name that doesn't parse disables the hotkey
-    /// rather than panicking on a bad config value, and the returned
-    /// `Some(message)` lets the caller tell the person — the config value
-    /// is hand-editable, so a typo is easy to make and easy to miss. An
-    /// empty/whitespace/`None` value is a deliberate disable and returns
-    /// `None` (nothing to report).
-    pub fn set_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
-        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
-        let resolved = raw.and_then(key_from_name).map(key_name);
-        let message = match (raw, &resolved) {
-            (Some(name), None) => Some(format!(
-                "\"{name}\" isn't a key this app understands — the recording hotkey is off."
-            )),
-            _ => None,
-        };
-        *self.hotkey_name.lock().unwrap_or_else(|e| e.into_inner()) = resolved;
-        message
-    }
-
-    pub fn hotkey_label(&self) -> Option<String> {
-        self.hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_deref()
-            .map(key_cap)
+    /// The keys that work while another window has the focus.
+    pub fn hotkeys(&self) -> &Hotkeys {
+        &self.hotkeys
     }
 
     /// Drains a recording that the hotkey (not the Scenes tab's button)
@@ -660,245 +505,6 @@ impl Engine {
     /// pending-scene refusal above.
     pub fn take_hotkey_blocked_playback(&self) -> bool {
         self.hotkey_blocked_playback.swap(false, Ordering::Acquire)
-    }
-
-    /// Sets (or, with `None`, disables) the global HUD show/hide hotkey.
-    /// Same key-name rules and same disable-on-bad-name as
-    /// [`Self::set_hotkey`] — the config value is hand-editable, so it can
-    /// be anything. The returned `Some(message)` lets the caller report a
-    /// name that didn't parse.
-    pub fn set_hud_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
-        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
-        let resolved = raw.and_then(key_from_name).map(key_name);
-        let message = match (raw, &resolved) {
-            (Some(name), None) => Some(format!(
-                "\"{name}\" isn't a key this app understands — the HUD hotkey is off."
-            )),
-            _ => None,
-        };
-        *self
-            .hud_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = resolved;
-        message
-    }
-
-    /// Sets (or, with `None`, clears) the key that opens the in-game menu.
-    /// Same key-name rules and return value as [`Self::set_hotkey`], except
-    /// that the plugin has to be able to listen for it too.
-    pub fn set_game_menu_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
-        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
-        let resolved = raw
-            .filter(|name| crate::hud_bridge::virtual_key(name).is_some())
-            .and_then(key_from_name)
-            .map(key_name);
-        let message = match (raw, &resolved) {
-            (Some(name), None) => Some(format!(
-                "\"{name}\" can't open the in-game menu — pick another key, such as BackSlash."
-            )),
-            _ => None,
-        };
-        *self
-            .game_menu_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = resolved;
-        message
-    }
-
-    pub fn hud_hotkey_label(&self) -> Option<String> {
-        self.hud_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_deref()
-            .map(key_cap)
-    }
-
-    /// True once if the HUD-toggle hotkey was pressed at least once since
-    /// the last drain — the telemetry thread treats it as one toggle, so a
-    /// press pair landing inside a single poll can't double-fire the
-    /// window open/close.
-    pub fn take_hud_toggle(&self) -> bool {
-        self.hud_toggles.swap(0, Ordering::Relaxed) > 0
-    }
-
-    /// Sets (or, with `None`, disables) the global camera-waypoint hotkey.
-    /// Same key-name rules and disable-on-bad-name as [`Self::set_hotkey`].
-    pub fn set_cam_waypoint_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
-        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
-        let resolved = raw.and_then(key_from_name).map(key_name);
-        let message = match (raw, &resolved) {
-            (Some(name), None) => Some(format!(
-                "\"{name}\" isn't a key this app understands — the camera-waypoint hotkey is off."
-            )),
-            _ => None,
-        };
-        *self
-            .cam_waypoint_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = resolved;
-        message
-    }
-
-    pub fn cam_waypoint_hotkey_label(&self) -> Option<String> {
-        self.cam_waypoint_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_deref()
-            .map(key_cap)
-    }
-
-    /// How many camera-waypoint hotkey presses landed since the last drain.
-    /// Unlike [`Self::take_hud_toggle`] (a press is a toggle, so only
-    /// "at least one" matters), each press here should add its own waypoint
-    /// if the person taps it quickly a few times in a row, so this returns
-    /// the count rather than collapsing it to a bool.
-    pub fn take_cam_waypoint_presses(&self) -> u64 {
-        self.cam_waypoint_presses.swap(0, Ordering::Relaxed)
-    }
-
-    /// Sets (or, with `None`, disables) the global undo-last-waypoint
-    /// hotkey. Same key-name rules and disable-on-bad-name as
-    /// [`Self::set_hotkey`].
-    pub fn set_undo_cam_waypoint_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
-        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
-        let resolved = raw.and_then(key_from_name).map(key_name);
-        let message = match (raw, &resolved) {
-            (Some(name), None) => Some(format!(
-                "\"{name}\" isn't a key this app understands — the undo-waypoint hotkey is off."
-            )),
-            _ => None,
-        };
-        *self
-            .undo_cam_waypoint_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = resolved;
-        message
-    }
-
-    pub fn undo_cam_waypoint_hotkey_label(&self) -> Option<String> {
-        self.undo_cam_waypoint_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_deref()
-            .map(key_cap)
-    }
-
-    /// How many undo-waypoint hotkey presses landed since the last drain —
-    /// same counted-not-toggled reasoning as [`Self::take_cam_waypoint_presses`].
-    pub fn take_undo_cam_waypoint_presses(&self) -> u64 {
-        self.undo_cam_waypoint_presses.swap(0, Ordering::Relaxed)
-    }
-
-    /// Sets (or, with `None`, disables) the global leg-increase hotkey.
-    /// Same key-name rules and disable-on-bad-name as [`Self::set_hotkey`].
-    pub fn set_cam_waypoint_leg_increase_hotkey(
-        &self,
-        key_name_str: Option<&str>,
-    ) -> Option<String> {
-        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
-        let resolved = raw.and_then(key_from_name).map(key_name);
-        let message = match (raw, &resolved) {
-            (Some(name), None) => Some(format!(
-                "\"{name}\" isn't a key this app understands — the leg-increase hotkey is off."
-            )),
-            _ => None,
-        };
-        *self
-            .cam_waypoint_leg_increase_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = resolved;
-        message
-    }
-
-    pub fn cam_waypoint_leg_increase_hotkey_label(&self) -> Option<String> {
-        self.cam_waypoint_leg_increase_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_deref()
-            .map(key_cap)
-    }
-
-    /// How many leg-increase hotkey presses landed since the last drain —
-    /// each press should nudge the duration again, same counted-not-toggled
-    /// reasoning as [`Self::take_cam_waypoint_presses`].
-    pub fn take_cam_waypoint_leg_increase_presses(&self) -> u64 {
-        self.cam_waypoint_leg_increase_presses
-            .swap(0, Ordering::Relaxed)
-    }
-
-    /// Sets (or, with `None`, disables) the global leg-decrease hotkey.
-    /// Same key-name rules and disable-on-bad-name as [`Self::set_hotkey`].
-    pub fn set_cam_waypoint_leg_decrease_hotkey(
-        &self,
-        key_name_str: Option<&str>,
-    ) -> Option<String> {
-        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
-        let resolved = raw.and_then(key_from_name).map(key_name);
-        let message = match (raw, &resolved) {
-            (Some(name), None) => Some(format!(
-                "\"{name}\" isn't a key this app understands — the leg-decrease hotkey is off."
-            )),
-            _ => None,
-        };
-        *self
-            .cam_waypoint_leg_decrease_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = resolved;
-        message
-    }
-
-    pub fn cam_waypoint_leg_decrease_hotkey_label(&self) -> Option<String> {
-        self.cam_waypoint_leg_decrease_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_deref()
-            .map(key_cap)
-    }
-
-    /// How many leg-decrease hotkey presses landed since the last drain.
-    pub fn take_cam_waypoint_leg_decrease_presses(&self) -> u64 {
-        self.cam_waypoint_leg_decrease_presses
-            .swap(0, Ordering::Relaxed)
-    }
-
-    /// Sets (or, with `None`, disables) the global overlay-detail-toggle
-    /// hotkey. Same key-name rules and disable-on-bad-name as
-    /// [`Self::set_hotkey`].
-    pub fn set_freecam_overlay_detail_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
-        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
-        let resolved = raw.and_then(key_from_name).map(key_name);
-        let message = match (raw, &resolved) {
-            (Some(name), None) => Some(format!(
-                "\"{name}\" isn't a key this app understands — the overlay-detail hotkey is off."
-            )),
-            _ => None,
-        };
-        *self
-            .freecam_overlay_detail_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = resolved;
-        message
-    }
-
-    pub fn freecam_overlay_detail_hotkey_label(&self) -> Option<String> {
-        self.freecam_overlay_detail_hotkey_name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_deref()
-            .map(key_cap)
-    }
-
-    /// True once if the overlay-detail hotkey was pressed at least once
-    /// since the last drain — same toggle-not-count reasoning as
-    /// [`Self::take_hud_toggle`]. `telemetry.rs` drains this and emits a
-    /// plain event, same as every other hotkey here, but unlike the others
-    /// the HUD window listens to it directly and flips its own local
-    /// compact/expanded state — there's no command to call, since which
-    /// tier to show is a display concern of that window alone.
-    pub fn take_freecam_overlay_detail_toggle(&self) -> bool {
-        self.freecam_overlay_detail_toggles
-            .swap(0, Ordering::Relaxed)
-            > 0
     }
 
     pub fn listener_error(&self) -> Option<String> {
@@ -1145,6 +751,7 @@ impl Engine {
             let options = FlyOptions {
                 loop_for,
                 ease: Some(scene.cam_ease_override.unwrap_or(default_ease)),
+                smooth: scene.cam_smooth,
             };
             self.fly_after(lead_in, window, scene.cam_waypoints.clone(), options)
         } else if !scene.waypoints.is_empty() {
@@ -1260,6 +867,13 @@ impl Engine {
                     plugin::drive_to(&self.dir, (to.x, to.y, to.z), speed, self.style)
                 }
             }
+            fn follow(&mut self, route: &[&Waypoint], speed: f32, looped: bool) -> Result<bool> {
+                if self.on_foot {
+                    return Ok(false);
+                }
+                let path: Vec<_> = route.iter().map(|w| (w.x, w.y, w.z)).collect();
+                plugin::drive_route(&self.dir, &path, speed, self.style, looped)
+            }
             fn progress(&mut self) -> Result<plugin::DriveProgress> {
                 if self.on_foot {
                     plugin::walk_progress(&self.dir)
@@ -1338,24 +952,15 @@ impl Engine {
     ) -> Result<()> {
         use crate::vicehook_plugin as plugin;
         struct Cam(PathBuf, Option<f32>);
-        fn pose(at: &CamWaypoint) -> plugin::CamPose {
-            plugin::CamPose {
-                x: at.x,
-                y: at.y,
-                z: at.z,
-                pitch: at.pitch,
-                yaw: at.yaw,
-            }
-        }
         impl freecam::Camera for Cam {
             fn start(&mut self, at: &CamWaypoint) -> Result<()> {
                 // One left over (being authored, or after a crash) would
                 // refuse this one.
                 let _ = plugin::freecam_stop(&self.0);
-                plugin::freecam_start(&self.0, Some(pose(at)), self.1)
+                plugin::freecam_start(&self.0, Some(freecam::pose(at)), self.1)
             }
             fn send(&mut self, to: &CamWaypoint, how: plugin::CamMove) -> Result<()> {
-                plugin::freecam_set(&self.0, pose(to), how)
+                plugin::freecam_set(&self.0, freecam::pose(to), how)
             }
             fn stop(&mut self) -> Result<()> {
                 plugin::freecam_stop(&self.0)
@@ -1391,7 +996,7 @@ fn told(what: &str, end: End) -> End {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use std::sync::{Arc, Barrier, atomic::Ordering};
+    use std::sync::{Arc, Barrier};
     use std::time::{Duration, Instant};
 
     use super::{Engine, Macro, scene::MacroEventKind, scene::TimedEvent};
@@ -1485,98 +1090,6 @@ mod tests {
             "the buffer must come back whole, not split across stops"
         );
         assert!(!engine.is_recording());
-    }
-
-    /// A bad hotkey name (unknown, empty, whitespace) disables the hotkey
-    /// instead of panicking — the config value is hand-editable, so it can
-    /// be anything. An unparseable name reports a message so the caller can
-    /// tell the person; empty/whitespace/`None` are deliberate disables and
-    /// report nothing. `Engine::new` is the only way to get an `Engine`; its
-    /// listener thread is harmless in a test binary (same reasoning as
-    /// app.rs's `epoch_app` helper).
-    #[test]
-    fn bad_hotkey_names_disable_instead_of_panicking() {
-        let engine = Engine::new();
-        assert!(engine.set_hotkey(Some("DefinitelyNotAKey")).is_some());
-        assert_eq!(engine.hotkey_label(), None);
-        assert_eq!(engine.set_hotkey(Some("")), None);
-        assert_eq!(engine.hotkey_label(), None);
-        assert_eq!(engine.set_hotkey(Some("   ")), None);
-        assert_eq!(engine.hotkey_label(), None);
-        assert_eq!(engine.set_hotkey(None), None);
-        assert_eq!(engine.hotkey_label(), None);
-        // A valid name round-trips through the same parse the listener uses.
-        assert_eq!(engine.set_hotkey(Some("F10")), None);
-        assert_eq!(engine.hotkey_label().as_deref(), Some("F10"));
-    }
-
-    /// The HUD-toggle hotkey follows the same rules as the recording one:
-    /// a bad name disables it silently, a valid name round-trips, and the
-    /// press counter drains once per burst (one drain = one window toggle,
-    /// so a double-press inside a single poll can't double-fire it).
-    #[test]
-    fn hud_hotkey_names_parse_and_toggles_drain_once() {
-        let engine = Engine::new();
-        assert!(engine.set_hud_hotkey(Some("DefinitelyNotAKey")).is_some());
-        assert_eq!(engine.hud_hotkey_label(), None);
-        assert_eq!(engine.set_hud_hotkey(Some("")), None);
-        assert_eq!(engine.hud_hotkey_label(), None);
-        assert_eq!(engine.set_hud_hotkey(Some("   ")), None);
-        assert_eq!(engine.hud_hotkey_label(), None);
-        assert_eq!(engine.set_hud_hotkey(None), None);
-        assert_eq!(engine.hud_hotkey_label(), None);
-        assert_eq!(engine.set_hud_hotkey(Some("F9")), None);
-        assert_eq!(engine.hud_hotkey_label().as_deref(), Some("F9"));
-
-        // No presses yet: the drain reports nothing.
-        assert!(!engine.take_hud_toggle());
-        // A burst of presses (what the listener thread does on each match)
-        // drains as exactly one toggle, and the next drain is empty again.
-        engine.hud_toggles.store(3, Ordering::Relaxed);
-        assert!(engine.take_hud_toggle());
-        assert!(!engine.take_hud_toggle());
-    }
-
-    #[test]
-    fn cam_waypoint_hotkey_names_parse_and_presses_drain_as_count() {
-        let engine = Engine::new();
-        assert!(
-            engine
-                .set_cam_waypoint_hotkey(Some("DefinitelyNotAKey"))
-                .is_some()
-        );
-        assert_eq!(engine.cam_waypoint_hotkey_label(), None);
-        assert_eq!(engine.set_cam_waypoint_hotkey(Some("F8")), None);
-        assert_eq!(engine.cam_waypoint_hotkey_label().as_deref(), Some("F8"));
-
-        // No presses yet.
-        assert_eq!(engine.take_cam_waypoint_presses(), 0);
-        // Unlike the HUD toggle, each press should add its own waypoint, so
-        // a burst of three drains as three, not collapsed to one.
-        engine.cam_waypoint_presses.store(3, Ordering::Relaxed);
-        assert_eq!(engine.take_cam_waypoint_presses(), 3);
-        assert_eq!(engine.take_cam_waypoint_presses(), 0);
-    }
-
-    #[test]
-    fn undo_cam_waypoint_hotkey_names_parse_and_presses_drain_as_count() {
-        let engine = Engine::new();
-        assert!(
-            engine
-                .set_undo_cam_waypoint_hotkey(Some("DefinitelyNotAKey"))
-                .is_some()
-        );
-        assert_eq!(engine.undo_cam_waypoint_hotkey_label(), None);
-        assert_eq!(engine.set_undo_cam_waypoint_hotkey(Some("End")), None);
-        assert_eq!(
-            engine.undo_cam_waypoint_hotkey_label().as_deref(),
-            Some("End")
-        );
-
-        assert_eq!(engine.take_undo_cam_waypoint_presses(), 0);
-        engine.undo_cam_waypoint_presses.store(2, Ordering::Relaxed);
-        assert_eq!(engine.take_undo_cam_waypoint_presses(), 2);
-        assert_eq!(engine.take_undo_cam_waypoint_presses(), 0);
     }
 
     /// A scene carrying an event whose key name this build can't map

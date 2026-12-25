@@ -244,11 +244,19 @@ pub fn survey_ground(
 }
 
 fn set_weather(plugin_dir: &Path, weather_id: &str, frozen: bool) -> Result<()> {
-    send_command(
+    let answer = send_command(
         plugin_dir,
         &json!({"action": "set_weather", "name": weather_id, "frozen": frozen}),
         DEFAULT_TIMEOUT,
     )?;
+    // Not worth calling a run off for, but not to be a mystery either.
+    if answer["message"] == "the game kept its own weather" {
+        crate::error_log::record(
+            crate::error_log::LogLevel::Warn,
+            "vicehook_plugin",
+            format!("the game didn't take the weather {weather_id} and kept its own"),
+        );
+    }
     Ok(())
 }
 
@@ -397,7 +405,35 @@ pub fn drive_to(
     Ok(())
 }
 
-/// How a [`drive_to`] is getting on.
+/// Hands the player's vehicle to the game's driver for a whole route: through
+/// every point without stopping, round and round when `looped`. `false` when
+/// the plugin in the game is too old to know how.
+pub fn drive_route(
+    plugin_dir: &Path,
+    path: &[(f32, f32, f32)],
+    speed: f32,
+    style: crate::input_macro::DriveStyle,
+    looped: bool,
+) -> Result<bool> {
+    let path: Vec<String> = path
+        .iter()
+        .map(|(x, y, z)| format!("{x:.2},{y:.2},{z:.2}"))
+        .collect();
+    let command = json!({
+        "action": "drive_route",
+        "path": path.join(" "),
+        "speed": speed,
+        "driving_style": style.flags(),
+        "loop": looped,
+    });
+    match send_command(plugin_dir, &command, DEFAULT_TIMEOUT) {
+        Ok(_) => Ok(true),
+        Err(e) if format!("{e:#}").contains("is older than this version") => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// How a [`drive_to`] or [`drive_route`] is getting on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DriveProgress {
     pub active: bool,
@@ -526,11 +562,7 @@ fn set_invincible(plugin_dir: &Path, on: bool) -> Result<()> {
 pub fn freecam_start(plugin_dir: &Path, start: Option<CamPose>, ease: Option<f32>) -> Result<()> {
     let mut command = json!({"action": "freecam_start"});
     if let Some(pose) = start {
-        command["x"] = json!(pose.x);
-        command["y"] = json!(pose.y);
-        command["z"] = json!(pose.z);
-        command["pitch"] = json!(pose.pitch);
-        command["yaw"] = json!(pose.yaw);
+        pose.put(&mut command, "");
     }
     if let Some(ease) = ease {
         command["ease"] = json!(ease);
@@ -546,19 +578,27 @@ pub enum CamMove {
     Glide(Duration),
     /// There at once.
     Cut,
+    /// Like a drone: arriving after this long, on to the next pose and how
+    /// long that takes without a corner in between, or to a gentle stop.
+    Drone(Duration, Option<(CamPose, Duration)>),
 }
 
 /// Sends the freecam on to a new pose. Returns as soon as the plugin has it,
 /// not when the camera gets there.
 pub fn freecam_set(plugin_dir: &Path, pose: CamPose, how: CamMove) -> Result<()> {
-    let mut command = json!({
-        "action": "freecam_set",
-        "x": pose.x, "y": pose.y, "z": pose.z,
-        "pitch": pose.pitch, "yaw": pose.yaw,
-    });
+    let mut command = json!({"action": "freecam_set"});
+    pose.put(&mut command, "");
     match how {
         CamMove::Glide(over) => command["ms"] = json!(over.as_millis() as u64),
         CamMove::Cut => command["cut"] = json!(true),
+        CamMove::Drone(over, next) => {
+            command["ms"] = json!(over.as_millis() as u64);
+            command["smooth"] = json!(true);
+            if let Some((next, over)) = next {
+                next.put(&mut command, "next_");
+                command["next_ms"] = json!(over.as_millis() as u64);
+            }
+        }
     }
     send_command(plugin_dir, &command, DEFAULT_TIMEOUT)?;
     Ok(())
@@ -595,14 +635,38 @@ pub fn show_toast(plugin_dir: &Path, text: &str) -> Result<()> {
 }
 
 /// A camera pose: world position plus pitch/yaw in degrees. No roll — freecam
-/// never tilts the horizon, keeping it simple to both fly and author.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// never tilts the horizon by itself; a planned flight can lean into its turns.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CamPose {
     pub x: f32,
     pub y: f32,
     pub z: f32,
     pub pitch: f32,
     pub yaw: f32,
+    /// Degrees it leans to the right.
+    pub roll: f32,
+    /// What it keeps in the middle, whatever `pitch` and `yaw` say.
+    pub looks_at: Option<(f32, f32, f32)>,
+}
+
+impl CamPose {
+    /// Its fields in a command, each with `prefix` in front.
+    fn put(&self, command: &mut Value, prefix: &str) {
+        let mut set = |key: &str, value: f32| command[format!("{prefix}{key}")] = json!(value);
+        set("x", self.x);
+        set("y", self.y);
+        set("z", self.z);
+        set("pitch", self.pitch);
+        set("yaw", self.yaw);
+        if self.roll != 0.0 {
+            set("roll", self.roll);
+        }
+        if let Some((x, y, z)) = self.looks_at {
+            set("look_x", x);
+            set("look_y", y);
+            set("look_z", z);
+        }
+    }
 }
 
 /// Replays a scene's captured starting state: teleport, weather, wanted
@@ -1103,6 +1167,7 @@ mod tests {
                 z: 3.0,
                 pitch: -10.0,
                 yaw: 90.0,
+                ..CamPose::default()
             }),
             Some(0.3),
         )
@@ -1138,6 +1203,36 @@ mod tests {
     }
 
     #[test]
+    fn a_drone_is_told_what_comes_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+        let next = CamPose {
+            x: 100.0,
+            looks_at: Some((5.0, 6.0, 7.0)),
+            ..CamPose::default()
+        };
+        let pose = CamPose {
+            roll: 4.0,
+            ..CamPose::default()
+        };
+        let second = Duration::from_secs(1);
+        freecam_set(
+            dir.path(),
+            pose,
+            CamMove::Drone(second, Some((next, 2 * second))),
+        )
+        .unwrap();
+        let sent: Value = serde_json::from_str(&plugin.join().unwrap()[0]).unwrap();
+        for (key, value) in [("ms", 1000.0), ("next_ms", 2000.0), ("next_x", 100.0)] {
+            assert_eq!(sent[key].as_f64(), Some(value), "{key}");
+        }
+        assert_eq!(sent["smooth"], true);
+        assert_eq!(sent["roll"].as_f64(), Some(4.0));
+        assert_eq!(sent["next_look_z"].as_f64(), Some(7.0));
+        assert!(sent.get("look_x").is_none() && sent.get("next_roll").is_none());
+    }
+
+    #[test]
     fn freecam_set_and_stop_send_expected_commands() {
         let dir = tempfile::tempdir().unwrap();
         let plugin = fake_plugin(dir.path().to_path_buf(), 2, r#"{"ok":true}"#);
@@ -1149,6 +1244,7 @@ mod tests {
                 z: 6.0,
                 pitch: 15.0,
                 yaw: -45.0,
+                ..CamPose::default()
             },
             CamMove::Glide(Duration::from_millis(1500)),
         )

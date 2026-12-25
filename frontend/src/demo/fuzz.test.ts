@@ -378,7 +378,12 @@ function buildActions(rng: () => number): Action[] {
     { cmd: 'give_weapon_by_name', build: () => ({ name: pick(rng, WEAPON_CATALOG)?.name ?? randString(rng, 'wep') }) },
     { cmd: 'spawn_vehicle_by_name', build: () => ({ name: pick(rng, VEHICLE_CATALOG)?.name ?? randString(rng, 'veh') }) },
 
-    { cmd: 'import_scene_dialog', build: () => ({}) },
+    { cmd: 'take_opened_scenes', build: () => ({}) },
+    { cmd: 'pick_scene_files', build: () => ({}) },
+    { cmd: 'look_at_scene', build: () => ({ text: JSON.stringify({ name: randString(rng, 'shared') }) }) },
+    { cmd: 'add_scene', build: () => ({ text: JSON.stringify({ name: randString(rng, 'shared') }) }) },
+    { cmd: 'try_scene', build: () => ({ text: JSON.stringify({ name: randString(rng, 'shared') }) }) },
+    { cmd: 'copy_scene_file', build: () => ({ name: randString(rng, 'shared') }) },
 
     { cmd: 'plugin:opener|open_url', build: () => ({}) },
     { cmd: 'install_companion_plugin', build: () => ({}) },

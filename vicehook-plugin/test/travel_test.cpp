@@ -119,6 +119,74 @@ TEST(a_stuck_car_is_asked_again_and_then_given_up_on) {
     CHECK(has(command(R"({"action":"get_drive"})"), "isn't moving"));
 }
 
+// The styles are flags: a digit off is another way of driving.
+TEST(the_driving_style_arrives_exactly) {
+    sitInCar();
+    CHECK(has(command(R"({"action":"drive_to_coord","x":900,"y":0,"z":0,"speed":25,"driving_style":1076626405})"), "\"ok\":true"));
+    CHECK(world().args["drive"][3] == 1076626405);
+}
+
+TEST(a_route_is_driven_through_without_slowing_down) {
+    sitInCar();
+    CHECK(has(command(R"({"action":"drive_route","path":"0,0,0 400,0,0 400,400,0 800,400,0","speed":25,"driving_style":786603})"), "\"ok\":true"));
+    CHECK(world().drive.to.x == 400 && world().drive.to.y == 0);  // the start is where it is already
+    float slowest = 99;
+    bool corner = false;
+    for (int i = 0; i < 400 && !(world().drive.to.x == 800); ++i) {
+        run(100);
+        if (i > 100) slowest = std::min(slowest, world().car.speed);
+        corner |= world().drive.to.x == 400 && world().drive.to.y == 400;
+    }
+    CHECK(corner);
+    CHECK(slowest > 24);  // only the end is worth braking for
+    CHECK(has(command(R"({"action":"get_drive"})"), "\"active\":true"));
+    run(60000);
+    CHECK(has(command(R"({"action":"get_drive"})"), "\"status\":\"arrived\""));
+    CHECK(std::hypot(world().car.at.x - 800, world().car.at.y - 400) < 20);
+}
+
+TEST(a_route_goes_round_until_told_to_stop) {
+    sitInCar();
+    command(R"({"action":"drive_route","path":"0,0,0 300,0,0 300,300,0 0,300,0","speed":30,"loop":true})");
+    int home = 0;
+    bool was = false;
+    for (int i = 0; i < 1500; ++i) {
+        run(100);
+        const bool there = world().drive.to.x == 0 && world().drive.to.y == 0;
+        home += there && !was;
+        was = there;
+    }
+    CHECK(home >= 2);
+    CHECK(has(command(R"({"action":"drive_stop"})"), "stopped driving"));
+}
+
+TEST(a_route_keeps_to_its_own_side_of_the_road) {
+    sitInCar();
+    world().twoSides = true;
+    // Points down the middle, a little nearer the oncoming lane.
+    command(R"({"action":"drive_route","path":"-1,0,0 -1,300,0 -1,600,0","speed":20})");
+    CHECK(world().drive.to.x == 6);
+    command(R"({"action":"drive_route","path":"1,0,0 1,-300,0 1,-600,0","speed":20})");
+    CHECK(world().drive.to.x == -6);
+}
+
+TEST(a_wedged_car_is_put_back_on_the_road) {
+    sitInCar();
+    world().car.at.y = 14;
+    world().blocked = true;
+    command(R"({"action":"drive_route","path":"0,0,0 400,0,0 800,0,0","speed":25,"driving_style":786468})");
+    run(11000);
+    CHECK(world().drive.to.x == 800);  // the point after, in case that one can't be reached
+    run(6000);
+    CHECK(std::fabs(world().car.at.y) < 1);
+}
+
+TEST(a_route_needs_points_and_a_car) {
+    CHECK(has(command(R"({"action":"drive_route","path":"0,0,0 400,0,0"})"), "get in a vehicle"));
+    sitInCar();
+    CHECK(has(command(R"({"action":"drive_route","path":"nonsense"})"), "the route is empty"));
+}
+
 static const char* kSeat = R"({"action":"seat_in_vehicle","model":"10880000000000000001","x":600,"y":5,"z":88,"heading":1.5})";
 
 TEST(a_recorded_drive_starts_at_the_wheel) {

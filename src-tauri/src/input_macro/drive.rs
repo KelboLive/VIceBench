@@ -4,10 +4,13 @@
 //! walked by the game's own path-finding (`vicehook-plugin/auto_walk.h`).
 //!
 //! The points are the ones recorded a few times a second while someone drove,
-//! or a list from a route pack. Only one every [`SPACING`] metres is used:
+//! or a list from a route pack. Only one every [`Gait::spacing`] metres is used:
 //! that's enough to keep to the same streets, and the driver isn't given a new
-//! errand every second. The next point is handed over before the last is
-//! reached, so the car never slows down for one.
+//! errand every second.
+//!
+//! A drive is handed over whole: the plugin goes from point to point by itself,
+//! every frame, so the car never slows down for one. A walk, and a drive with a
+//! plugin from before it could do that, is sent on from here point by point.
 
 use std::time::{Duration, Instant};
 
@@ -29,6 +32,12 @@ const DRIVING: Gait = Gait {
     spacing: 150.0,
     hand_over: 100.0,
     pace: (8.0, 60.0),
+};
+/// For a plugin that follows the route itself.
+const WHOLE: Gait = Gait {
+    spacing: 80.0,
+    hand_over: 40.0,
+    pace: DRIVING.pace,
 };
 const WALKING: Gait = Gait {
     spacing: 20.0,
@@ -61,6 +70,11 @@ impl DriveOptions {
 /// The game's driver, or a test's.
 pub(crate) trait Wheel {
     fn go(&mut self, to: &Waypoint, speed: f32) -> anyhow::Result<()>;
+    /// The whole route at once. `false` when it has to be sent on point by
+    /// point instead.
+    fn follow(&mut self, _route: &[&Waypoint], _speed: f32, _looped: bool) -> anyhow::Result<bool> {
+        Ok(false)
+    }
     fn progress(&mut self) -> anyhow::Result<DriveProgress>;
     fn stop(&mut self) -> anyhow::Result<()>;
 }
@@ -130,6 +144,23 @@ fn follow(
     let until = options.loop_for.and_then(|d| Instant::now().checked_add(d));
     let gait = options.gait();
     let speed = pace(route, gait);
+    if !options.on_foot {
+        let whole = errands(route, &WHOLE);
+        // Where it starts too: that's the way it faces, and a lap's end.
+        let whole: Vec<&Waypoint> = route.first().into_iter().chain(whole).collect();
+        match wheel.follow(&whole, speed, until.is_some()) {
+            Ok(true) => return watch(until, control, wheel),
+            Ok(false) => {}
+            Err(e) if format!("{e:#}").contains("already there") => {
+                // The whole route is one spot: stay on it.
+                return match until {
+                    Some(until) => control.wait_until(until).unwrap_or(End::Completed),
+                    None => End::Completed,
+                };
+            }
+            Err(e) => return End::Failed(format!("{e:#}")),
+        }
+    }
     let mut errands = errands(route, gait);
     if until.is_some() && apart(&route[0], errands[errands.len() - 1]) > gait.hand_over {
         errands.push(&route[0]); // and round again
@@ -189,6 +220,31 @@ fn follow(
     End::Completed
 }
 
+/// Waits for a drive the plugin sees to by itself.
+fn watch(until: Option<Instant>, control: &Control, wheel: &mut impl Wheel) -> End {
+    let mut failures = 0;
+    loop {
+        let check = Instant::now() + CHECK;
+        if let Some(end) = control.wait_until(until.map_or(check, |t| check.min(t))) {
+            return end;
+        }
+        if until.is_some_and(|t| Instant::now() >= t) {
+            return End::Completed;
+        }
+        match wheel.progress() {
+            Ok(p) if p.active => failures = 0,
+            Ok(p) if p.status == "arrived" => return End::Completed,
+            Ok(p) => return End::Failed(p.status),
+            Err(e) => {
+                failures += 1;
+                if failures >= MAX_FAILURES {
+                    return End::Failed(format!("the plugin stopped answering: {e:#}"));
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -221,6 +277,10 @@ mod tests {
         sent: Vec<f32>,
         stopped: bool,
         ends: Option<&'static str>,
+        /// Follows a route by itself, as a new plugin does.
+        new: bool,
+        followed: Vec<f32>,
+        looped: bool,
     }
 
     impl Wheel for Fake {
@@ -231,6 +291,19 @@ mod tests {
             self.sent.push(to.x);
             (self.to, self.speed) = (to.x, speed);
             Ok(())
+        }
+        fn follow(
+            &mut self,
+            route: &[&Waypoint],
+            speed: f32,
+            looped: bool,
+        ) -> anyhow::Result<bool> {
+            if !self.new {
+                return Ok(false);
+            }
+            self.followed = route.iter().map(|w| w.x).collect();
+            (self.to, self.speed, self.looped) = (self.followed[route.len() - 1], speed, looped);
+            Ok(true)
         }
         fn progress(&mut self) -> anyhow::Result<DriveProgress> {
             self.x += (self.to - self.x).clamp(-60.0, 60.0);
@@ -261,6 +334,48 @@ mod tests {
         assert!((car.x - 600.0).abs() < 16.0);
         assert!((car.speed - 20.0).abs() < 0.1);
         assert!(car.stopped);
+    }
+
+    #[test]
+    fn hands_the_whole_route_to_a_plugin_that_can_follow_it() {
+        let mut car = Fake {
+            new: true,
+            ..Fake::default()
+        };
+        let options = DriveOptions::default();
+        let end = drive(&road(), &options, &Control::for_test(), &mut car);
+        assert_eq!(end, End::Completed);
+        assert_eq!(
+            car.followed,
+            [0.0, 80.0, 160.0, 240.0, 320.0, 400.0, 480.0, 560.0, 600.0]
+        );
+        assert!(car.sent.is_empty() && car.stopped && !car.looped);
+
+        // A benchmark's: until its time is up.
+        let mut car = Fake {
+            new: true,
+            ..Fake::default()
+        };
+        let options = DriveOptions {
+            loop_for: Some(Duration::from_millis(400)),
+            ..options
+        };
+        let end = drive(&road(), &options, &Control::for_test(), &mut car);
+        assert_eq!(end, End::Completed);
+        assert!(car.looped && car.stopped);
+
+        let mut car = Fake {
+            new: true,
+            ends: Some("you took the wheel"),
+            ..Fake::default()
+        };
+        let end = drive(
+            &road(),
+            &DriveOptions::default(),
+            &Control::for_test(),
+            &mut car,
+        );
+        assert_eq!(end, End::Failed("you took the wheel".into()));
     }
 
     #[test]

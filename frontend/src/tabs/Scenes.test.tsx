@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import type { AppState, SceneRow } from '../lib/api';
+import { SharingContext } from '../sharing/context';
 import { StoreProvider, useStore } from '../state';
 import { makeAppState } from '../test-fixtures';
 import { Scenes, resolveRenamedScene } from './Scenes';
@@ -40,7 +41,6 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     setCamWaypointLeg: vi.fn(),
     selectScene: vi.fn(),
     requestStartBenchmark: vi.fn(),
-    exportSceneDialog: vi.fn(),
     deleteScene: vi.fn(),
   },
   listenMock: vi.fn(),
@@ -136,11 +136,15 @@ function pick(scene: string, action: string) {
   fireEvent.click(screen.getByRole('menuitem', { name: action }));
 }
 
+const sharing = { open: vi.fn(), share: vi.fn() };
+
 async function renderScenes(overrides?: Partial<AppState>) {
   apiMock.getState.mockResolvedValue(makeAppState(overrides));
   const result = render(
     <StoreProvider>
-      <Scenes />
+      <SharingContext.Provider value={sharing}>
+        <Scenes />
+      </SharingContext.Provider>
       <TabProbe />
       <ToastProbe />
     </StoreProvider>,
@@ -174,7 +178,6 @@ beforeEach(() => {
   apiMock.jumpCamWaypointTo.mockReset();
   apiMock.setCamWaypointLeg.mockReset();
   apiMock.selectScene.mockReset();
-  apiMock.exportSceneDialog.mockReset();
   apiMock.deleteScene.mockReset();
   apiMock.saveScene.mockResolvedValue(makeAppState());
   apiMock.captureSceneState.mockResolvedValue(makeAppState());
@@ -203,7 +206,6 @@ beforeEach(() => {
   apiMock.jumpCamWaypointTo.mockResolvedValue(makeAppState());
   apiMock.setCamWaypointLeg.mockResolvedValue(makeAppState());
   apiMock.selectScene.mockResolvedValue(makeAppState());
-  apiMock.exportSceneDialog.mockResolvedValue(makeAppState());
   apiMock.deleteScene.mockResolvedValue(makeAppState());
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
@@ -263,15 +265,15 @@ describe('Scenes layer pill', () => {
 describe('Scenes page', () => {
   it('shows the list, with the ways to make a scene behind New scene', async () => {
     const { unmount } = await renderScenes({ scenes: [makeScene()] });
-    expect(screen.queryByText('Plan it on the map')).toBeNull();
+    expect(screen.queryByText('Plan a route on the map')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'New scene' }));
-    expect(screen.getByText('Plan it on the map')).toBeInTheDocument();
+    expect(screen.getByText('Plan a route on the map')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.queryByText('Plan it on the map')).toBeNull();
+    expect(screen.queryByText('Plan a route on the map')).toBeNull();
     unmount();
     // With nothing to list, they're the page.
     await renderScenes({ scenes: [] });
-    expect(screen.getByText('Plan it on the map')).toBeInTheDocument();
+    expect(screen.getByText('Plan a route on the map')).toBeInTheDocument();
   });
 
   it('cannot start a benchmark while one is running', async () => {
@@ -287,7 +289,7 @@ describe('Scenes route drive', () => {
   it('only offers to follow a route when there is one', async () => {
     await renderScenes({ scenes: [makeScene({ waypoint_count: 0 })] });
     fireEvent.click(screen.getByRole('button', { name: 'More for Downtown Cruise' }));
-    expect(screen.getAllByRole('menuitem').map(i => i.textContent)).toEqual(['Rename', 'Share as a file…', 'Delete…']);
+    expect(screen.getAllByRole('menuitem').map(i => i.textContent)).toEqual(['Rename', 'Share…', 'Delete…']);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
   });
@@ -871,7 +873,7 @@ describe('Scenes fair-comparison fine print', () => {
     // not absence, is the signal under jsdom).
     expect(screen.getByText(/Both started from the same saved location\/checkpoint/)).toBeInTheDocument();
     expect(screen.getByText(/Mouse sensitivity and FOV match/)).toBeInTheDocument();
-    expect(screen.getByText(/share the actual .vmacro.json/)).toBeInTheDocument();
+    expect(screen.getByText(/send it with Share…/)).toBeInTheDocument();
   });
 });
 
@@ -1074,7 +1076,6 @@ describe('Scenes — virtualized scenes list', () => {
     // `makeAppState()` has `scenes: []`, which would wipe the list the row
     // interactions below are clicking through.
     apiMock.selectScene.mockResolvedValue(makeAppState({ scenes }));
-    apiMock.exportSceneDialog.mockResolvedValue(makeAppState({ scenes }));
     apiMock.renameScene.mockResolvedValue(makeAppState({ scenes }));
     await renderScenes({ scenes });
 
@@ -1086,10 +1087,9 @@ describe('Scenes — virtualized scenes list', () => {
     expect(apiMock.requestStartBenchmark).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('tab')).toHaveTextContent('dashboard');
 
-    // Export.
-    pick('Alpha Lap', 'Share as a file…');
-    await flush();
-    expect(apiMock.exportSceneDialog).toHaveBeenCalledWith('Alpha Lap');
+    // Share.
+    pick('Alpha Lap', 'Share…');
+    expect(sharing.share).toHaveBeenCalledWith('Alpha Lap');
 
     // Rename.
     pick('Alpha Lap', 'Rename');

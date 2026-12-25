@@ -7,8 +7,66 @@ every release is tagged `vX.Y.Z` and published on
 
 ## [Unreleased]
 
+### Added
+
+- **Sharing a scene is copy and paste.** **Share…** in a scene's menu copies it as a file: Ctrl+V puts it in Discord
+  or an email. It's offered right after saving a planned route too, in the app and in the in-game menu, and tells
+  you when a flight should be flown once first.
+- **Scenes open with a double-click.** They're `.vicescene` files now, which Windows opens in VIceBench. Dropping
+  them on the window works as well, several at once. The older `.vmacro.json` files still open.
+- **See a scene before you add it.** Where it goes on the map, how long it takes, the vehicle, driving and weather,
+  what it needs with a link to install it, and what it will be called. A route or flight can be tried first.
+- **Plan a route on the map, inside the game.** The in-game menu's Record tab opens with it: click where the
+  route goes, drag a point to move it, click the line to add one in between, right click to take one away. Pick
+  Drive, Walk or Fly and how, try it at once, and save it as a scene, all without leaving the game. It works
+  from the keyboard and a controller too: add where you stand, or any of the mapped places.
+- **The camera flies like a drone.** It passes every stop without a corner, sets off and comes to rest gently,
+  and leans into its turns. It can look ahead, keep one spot in the middle all the way, sweep from side to
+  side or turn all the way round, and climb or come down as it goes. Camera routes and orbits you make from
+  now on fly this way as well. Older scenes keep the path they had, so their results still compare.
+- **Try a route before you save it.** "Try it now" on the map runs it in the game and keeps nothing. The ground
+  under a flight is only measured where it hasn't been yet.
+- **On the map**: undo, going the other way round, and points added in the middle of a route.
+
+### Improved: finding the way
+
+- **Routes follow the real streets.** The roads on the map were a grid of 24 metre squares with gaps in the
+  bridges. They're traced again from the full-size map: 480 km of road with its junctions, highways that go
+  over a street without meeting it, and the way each side of a highway goes. A route takes the short way
+  without pointless turns, and carries on through a point instead of turning round on it. It shows while you
+  drag a point, too.
+- **Drives keep moving.** The whole route goes to the game's driver at once, so the car no longer brakes at
+  every point along it. Each point is in the middle of a street, never at a junction, and on the side of the
+  road the car is going, so it no longer turns back to reach one on the oncoming lane.
+- **A car that gets stuck gets out.** It tries the next point, then it's put back on the road where it is.
+  A point it can only circle is left out.
+- **The map says when no road leads to a point**, such as one on an island. Its picture has the newest streets.
+
+### Changed
+
+- **The keys VIceBench listens for do one thing per press.** Holding the record key no longer starts and stops over
+  and over, and letting go of it isn't part of the recording any more. The two that make a camera leg longer or
+  shorter still repeat while held.
+- **Vehicles, weapons and places are picked in the same list.** Typing goes back to the best match, the row Enter
+  picks is marked, vehicles that can be used come first, and the list fits a small window.
+
 ### Fixed
 
+- **Picking another scene during the countdown** no longer starts it from where the last one was being set up.
+- **A new output folder** is used for tests and watches at once. They went to the old one until the next start, and
+  then seemed to be gone.
+- **Saving the app's settings** keeps the scene you had picked.
+- **The layer can't be changed while a game VIceBench started for a scene is open.** It lost track of that game and
+  could put your settings back too early.
+- **One message for one problem.** Every warning was followed by another that said a new error was logged.
+- **Dialogs are above everything else.** The layer button showed through them.
+- **Camera stops can be dragged into another order on Windows.** The window kept every drag to itself.
+- **Adding a scene someone sent you never replaces one of yours.** With exactly the same name it did, without a
+  word. It gets a number now ("Coast drive 2"), and adding the same file twice says you already have it.
+- **Weather changes show.** Right after asking for a new weather, the plugin told the game to stop updating it, so
+  the sky could stay as it was, for that change and for every one after it. Weather now changes at once and is put
+  back if something else changes it. The in-game menu can give it back to the game, starts out saying that it's the
+  game's own, and tells you when the game wouldn't take one.
 - **VIceBench always finds its plugin in the game.** It asks Windows which copy the running game has loaded,
   and talks to that one, whatever folder is set. The in-game menu could open and spawn vehicles while nothing
   that needs VIceBench worked, because the two were looking in different folders.
@@ -27,6 +85,8 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Changed
 
+- **New scene starts with the map.** Planning a route there is the way most scenes are made, so it comes first.
+  Recording yourself, placing camera stops and orbits are underneath, for making your own by hand.
 - **A camera route is flown.** Building one lifts you out of the player: WASD fly, the mouse looks, Q and E go
   down and up, Shift is faster and the wheel sets the speed. A stop is what's on your screen, tilt included; it
   used to be where the player stood, always level. A switch in the menu goes back to walking or driving there.

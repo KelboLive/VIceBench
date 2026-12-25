@@ -179,6 +179,7 @@ fn delete_scene_reports_a_failed_file_removal() {
             waypoints: vec![],
             cam_waypoints: vec![],
             cam_ease_override: None,
+            cam_smooth: false,
             start_vehicle: None,
             imported: false,
             content_hash_cache: Default::default(),
@@ -955,6 +956,10 @@ fn plan(name: &str, kind: crate::scene_plan::PlanKind) -> crate::scene_plan::Sce
         height: 20.0,
         tilt: 0.0,
         weather: "am_rain".to_string(),
+        look: Default::default(),
+        spot: None,
+        end_height: None,
+        lean: false,
     }
 }
 
@@ -1124,66 +1129,116 @@ fn install_route_pack_releases_the_lock_during_the_file_copy() {
     assert_eq!(app.lock().unwrap().scenes.len(), 1);
 }
 
-/// Import goes through the same guard: a picked scene file whose name
-/// sanitizes onto an existing scene's file must be refused instead of
-/// silently replacing that scene. Before the fix the import overwrote it.
+/// Scenes name themselves, so someone else's is easily called the same as one
+/// of yours. Importing it must never replace yours.
 #[test]
-fn import_refuses_a_scene_whose_name_sanitizes_onto_an_existing_scene() {
+fn importing_never_replaces_a_scene_of_yours() {
+    use crate::input_macro::{Macro, Waypoint};
     let dir = tempfile::tempdir().unwrap();
-    let incoming_dir = tempfile::tempdir().unwrap();
     let app = hermetic_app();
+    let scene = |name: &str, x: f32| Macro {
+        name: name.to_string(),
+        waypoints: vec![Waypoint {
+            t_ms: 0,
+            x,
+            y: 0.0,
+            z: 0.0,
+            heading: 0.0,
+        }],
+        ..Macro::default()
+    };
+    scene("Beach Patrol", 1.0).save(dir.path()).unwrap();
     {
-        let mut guard = app.lock().unwrap();
-        guard.config.scenes_dir = dir.path().to_path_buf();
-        guard.refresh_scenes();
+        let mut a = app.lock().unwrap();
+        a.config.scenes_dir = dir.path().to_path_buf();
+        a.refresh_scenes();
     }
+    let import =
+        |theirs: &Macro| add_scene_inner(&app, &serde_json::to_string(theirs).unwrap()).unwrap();
+    let names = |state: &AppState| {
+        let mut names: Vec<_> = state.scenes.iter().map(|s| s.name.clone()).collect();
+        names.sort();
+        names
+    };
 
-    // Existing scene "Beach Patrol" on disk.
-    crate::input_macro::Macro {
-        name: "Beach Patrol".to_string(),
-        ..Default::default()
-    }
-    .save(dir.path())
-    .unwrap();
-    {
-        let mut guard = app.lock().unwrap();
-        guard.refresh_scenes();
-    }
-    let existing = dir.path().join("Beach_Patrol.vmacro.json");
+    // The very same name, another route.
+    let state = import(&scene("Beach Patrol", 2.0));
+    assert_eq!(names(&state), ["Beach Patrol", "Beach Patrol 2"]);
+    assert!(state.message.unwrap().text.contains("\"Beach Patrol 2\""));
+    // One that would only end up as the same file.
+    let state = import(&scene("Beach_Patrol", 3.0));
+    assert_eq!(state.scenes.len(), 3);
+    // The same file again adds nothing.
+    let state = import(&scene("Beach Patrol", 1.0));
+    assert_eq!(state.scenes.len(), 3);
+    assert!(state.message.unwrap().text.contains("already have"));
+    // Nor does one that got a number here.
+    let state = import(&scene("Beach Patrol", 2.0));
+    assert_eq!(state.scenes.len(), 3);
+    assert!(state.message.unwrap().text.contains("\"Beach Patrol 2\""));
+
+    let mine = Macro::load(&dir.path().join("Beach_Patrol.vmacro.json")).unwrap();
     assert_eq!(
-        crate::input_macro::Macro::load(&existing).unwrap().name,
-        "Beach Patrol"
+        (mine.name.as_str(), mine.waypoints[0].x),
+        ("Beach Patrol", 1.0)
     );
+}
 
-    // Incoming file: a scene named "Beach_Patrol" (same sanitized stem).
-    let incoming = incoming_dir.path().join("Beach_Patrol.vmacro.json");
-    crate::input_macro::Macro {
-        name: "Beach_Patrol".to_string(),
-        ..Default::default()
-    }
-    .save(incoming_dir.path())
-    .unwrap();
+/// What's shown before a scene somebody sent is added.
+#[test]
+fn a_shared_scene_can_be_looked_at_first() {
+    use crate::input_macro::{Macro, Waypoint};
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.scenes_dir = dir.path().to_path_buf();
+    let look = |text: &str| look_at_scene_inner(&app, text);
 
-    let state = import_scene_inner(&app, &incoming).unwrap();
-    let msg = state
-        .message
-        .expect("a collision must report an error toast");
-    assert_eq!(msg.kind, crate::app::MessageKind::Error);
-    assert!(
-        msg.text.contains("already exists"),
-        "unexpected message: {}",
-        msg.text
-    );
-    // The existing scene is untouched and the list is unchanged.
+    assert!(look("").is_err());
+    assert!(look("[1, 2]").is_err());
+    assert!(look(r#"{"name": " "}"#).is_err());
+
+    // A long recorded route keeps its ends.
+    let route = Macro {
+        name: "Coast drive".to_string(),
+        duration_ms: 120_000,
+        waypoints: (0..5000u16)
+            .map(|i| Waypoint {
+                t_ms: u64::from(i) * 24,
+                x: f32::from(i),
+                y: 0.0,
+                z: 0.0,
+                heading: 0.0,
+            })
+            .collect(),
+        ..Macro::default()
+    };
+    let text = serde_json::to_string(&route).unwrap();
+    // As some editors save it.
+    let seen = look(&format!("\u{feff}{text}")).unwrap();
+    assert_eq!(seen.kind, SharedKind::Drive);
+    assert!(seen.can_try && !seen.already);
+    assert_eq!(seen.added_as, "Coast drive");
+    assert!(seen.path.len() < 700, "{}", seen.path.len());
+    assert!((seen.path.last().unwrap().x - 4999.0).abs() < 0.1);
+    assert!((seen.duration_s - 120.0).abs() < 0.01);
+    // Looking at it adds nothing.
+    assert!(app.lock().unwrap().scenes.is_empty());
+
+    add_scene_inner(&app, &text).unwrap();
+    assert!(look(&text).unwrap().already);
+    let other = Macro {
+        duration_ms: 60_000,
+        ..route
+    };
+    let seen = look(&serde_json::to_string(&other).unwrap()).unwrap();
     assert_eq!(
-        crate::input_macro::Macro::load(&existing).unwrap().name,
-        "Beach Patrol"
+        (seen.already, seen.added_as.as_str()),
+        (false, "Coast drive 2")
     );
-    assert_eq!(app.lock().unwrap().scenes.len(), 1);
 }
 
 /// The export/import loop must actually close: a scene exported with
-/// [`export_scene_inner`] and imported back with [`import_scene_inner`]
+/// [`export_scene_inner`] and imported back with [`add_scene_inner`]
 /// (into a different scenes folder, as it would be for someone else
 /// entirely) has to land equivalent to the original — same timed events,
 /// same scouted/camera waypoints, same metadata — not just a file that
@@ -1255,6 +1310,7 @@ fn scene_export_import_round_trip_is_equivalent() {
                 yaw: 90.0,
                 leg_ms_override: None,
                 label: None,
+                ..CamWaypoint::default()
             },
             CamWaypoint {
                 above_ground: None,
@@ -1266,6 +1322,7 @@ fn scene_export_import_round_trip_is_equivalent() {
                 yaw: 180.0,
                 leg_ms_override: Some(3_000),
                 label: None,
+                ..CamWaypoint::default()
             },
         ],
         cam_ease_override: Some(0.5),
@@ -1296,7 +1353,8 @@ fn scene_export_import_round_trip_is_equivalent() {
         let mut guard = recipient.lock().unwrap();
         guard.config.scenes_dir = import_dir.path().to_path_buf();
     }
-    let state = import_scene_inner(&recipient, &exported_path).unwrap();
+    let exported = crate::scene_files::read(&exported_path).unwrap();
+    let state = add_scene_inner(&recipient, &exported.text).unwrap();
     let msg = state.message.expect("import must report a toast");
     assert_eq!(msg.kind, crate::app::MessageKind::Info);
     assert!(msg.text.contains("Downtown Chase"));
@@ -3818,6 +3876,7 @@ fn cam_waypoint(t_ms: u64, x: f32) -> crate::input_macro::CamWaypoint {
         yaw: 0.0,
         leg_ms_override: None,
         label: None,
+        ..Default::default()
     }
 }
 
@@ -4827,4 +4886,52 @@ fn an_update_waits_for_what_is_going_on() {
     app.lock().unwrap().suite_active = false;
     app.lock().unwrap().plugin_install_in_flight = true;
     assert!(update_has_to_wait(&app.lock().unwrap()).is_some());
+}
+
+/// Runs, tests and watches move with the output folder, all of them.
+#[test]
+fn a_new_output_folder_is_used_for_everything() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    let mut guard = app.lock().unwrap();
+    guard.config.output_dir = dir.path().to_path_buf();
+    guard.open_stores();
+    std::fs::create_dir_all(dir.path().join("watches").join("broken")).unwrap();
+    std::fs::write(
+        dir.path().join("watches").join("broken").join("watch.json"),
+        "{",
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.path().join("ab-tests").join("broken")).unwrap();
+    std::fs::write(
+        dir.path().join("ab-tests").join("broken").join("ab.json"),
+        "{",
+    )
+    .unwrap();
+    guard.refresh_watches();
+    guard.refresh_ab_tests();
+    assert_eq!(guard.watches_unreadable, 1);
+    assert_eq!(guard.ab_tests_unreadable, 1);
+}
+
+/// What's set up in the game is the scene that was picked then.
+#[test]
+fn picking_another_scene_calls_off_the_one_being_set_up() {
+    let app = hermetic_app();
+    {
+        let mut a = app.lock().unwrap();
+        a.selected_scene = Some(0);
+        a.checkpoint_confirm_pending = true;
+        a.checkpoint_settle_until = Some(std::time::Instant::now());
+    }
+    select_scene_inner(&app, Some(0)).unwrap();
+    assert!(app.lock().unwrap().checkpoint_confirm_pending);
+    select_scene_inner(&app, Some(1)).unwrap();
+    {
+        let mut a = app.lock().unwrap();
+        assert!(!a.checkpoint_confirm_pending && !a.checkpoint_settle_due());
+        a.suite_active = true;
+    }
+    assert!(select_scene_inner(&app, Some(2)).is_err());
+    assert!(set_runner_pick_inner(&app, Some(LayerId::VODKA)).is_err());
 }

@@ -1,20 +1,11 @@
 /**
- * The "create a new scene" entry point: 3 equally-weighted mode cards (drive
- * recording, freecam flythrough, generated orbit) replacing the old
- * layout — one primary "Start Recording" button plus two lower-prominence
- * "ghost" buttons buried in a bordered sub-row beneath it. Picking a card
- * reveals only that mode's own steps + real action button; the other two
- * stay out of the way instead of competing for attention.
+ * The "create a new scene" entry point. A route planned on the map is the way
+ * most scenes are made, so it comes first and biggest. Making one by hand
+ * (recording yourself, placing camera stops, an orbit) is the other way:
+ * picking one of the three shows its own steps and its button.
  *
- * This only covers the "nothing started yet" state. The moment a timed
- * recording is active, this renders the compact recording bar instead (same
- * as before); the moment a pending scene exists (recording stopped, or a
- * freecam/orbit scene started), `Scenes.tsx` swaps this whole card out for
- * `PendingCard` — unchanged from before, see that file's gating.
- *
- * Icons are small inline SVGs (no icon-font/CDN dependency), matching the
- * precedent already set by hud.tsx's graphics-pill icons rather than adding
- * a new font-icon library to an app that otherwise self-hosts every asset.
+ * While a recording runs this is the compact recording bar instead, and once
+ * there's a pending scene `Scenes.tsx` shows `PendingCard` in its place.
  */
 import { useState, type CSSProperties, type ReactElement } from 'react';
 import type { RecordingStatus, TemplateRow } from '../../lib/api';
@@ -23,6 +14,7 @@ import { Dropdown, type DDOption } from '../../components/Dropdown';
 import { PluginLink } from '../../components/PluginLink';
 import { pluginNamed } from '../../lib/plugins';
 import { Pill } from '../../components/Pill';
+import type { Kind } from './planner/geo';
 import mapPicture from '../../../../src-tauri/hud-assets/map.jpg';
 
 type Mode = 'drive' | 'freecam' | 'orbit';
@@ -87,13 +79,14 @@ export function CreatePicker(props: {
   onStart: () => void;
   onStop: () => void;
   onStartFreecam: () => void;
-  onPlan: () => void;
+  /** Opens the map, for this kind of route. */
+  onPlan: (kind: Kind) => void;
   /** `legMs` is `null` for the default pacing (3000 ms/leg, the backend's own
    * fallback) or an explicit duration in milliseconds, clamped server-side to
    * the same 500–30,000 ms range as a hand-edited waypoint's duration. */
   onGenerateOrbit: (legMs: number | null) => void;
 }): ReactElement {
-  const [mode, setMode] = useState<Mode>('drive');
+  const [mode, setMode] = useState<Mode | null>(null);
   // The orbit pacing draft, in whole seconds as the person types it — `''`
   // means "untouched", which generates with the backend's default pacing
   // (`null`). Kept as a string so a half-cleared field doesn't snap to 0.
@@ -126,23 +119,31 @@ export function CreatePicker(props: {
 
   return (
     <div className="card sc-wrap">
-      <div className="sc-title">How do you want to make it?</div>
-      <button
-        type="button"
-        className="sc-map"
-        style={{ '--map': `url(${mapPicture})` } as CSSProperties}
-        onClick={props.onPlan}
-      >
-        <span>
-          <h4>Plan it on the map</h4>
-          <p>
-            Click a route and have the game drive it, walk it or fly the camera along it. Nothing to record, and the
-            game doesn’t have to be open.
-          </p>
-        </span>
-        <span className="btn primary">Open the map</span>
-      </button>
+      <section className="sc-map" style={{ '--map': `url(${mapPicture})` } as CSSProperties}>
+        <h3>Plan a route on the map</h3>
+        <p>
+          Click where it goes, and the game does the rest: it drives the streets, walks them, or flies the camera like
+          a drone. The game doesn’t have to be open.
+        </p>
+        <div className="sc-kinds">
+          <button type="button" className="btn primary" onClick={() => props.onPlan('Drive')}>
+            Plan a drive
+          </button>
+          <button type="button" className="btn" onClick={() => props.onPlan('Fly')}>
+            Plan a flight
+          </button>
+          <button type="button" className="btn" onClick={() => props.onPlan('Walk')}>
+            Plan a walk
+          </button>
+        </div>
+        {props.hasVicehook && props.menuKey !== null && (
+          <small>
+            In the game: press <kbd>{props.menuKey}</kbd>, then Record, Plan a route.
+          </small>
+        )}
+      </section>
 
+      <div className="sc-title">Or make your own by hand</div>
       <div className="sc-choices">
         <button
           type="button"
@@ -151,12 +152,8 @@ export function CreatePicker(props: {
           aria-pressed={mode === 'drive'}
         >
           <span className="sc-icon"><SteeringWheelIcon /></span>
-          <h4>Drive or walk it</h4>
-          <p>
-            Play normally — driving, walking, fighting — and it replays your exact input every
-            time you benchmark.
-          </p>
-          <span className="sc-best">Best for: real gameplay scenes</span>
+          <h4>Record yourself</h4>
+          <p>Drive, walk or fight. Every benchmark replays exactly what you did.</p>
         </button>
         <button
           type="button"
@@ -165,9 +162,8 @@ export function CreatePicker(props: {
           aria-pressed={mode === 'freecam'}
         >
           <span className="sc-icon"><CameraIcon /></span>
-          <h4>Walk the camera through it</h4>
-          <p>No driving skill needed — fly or walk to a few spots and mark each one as a camera stop.</p>
-          <span className="sc-best">Best for: scenic flythroughs</span>
+          <h4>Place camera stops</h4>
+          <p>Fly the camera through the game yourself and add a stop at every view you want.</p>
         </button>
         <button
           type="button"
@@ -177,14 +173,13 @@ export function CreatePicker(props: {
         >
           <span className="sc-icon"><OrbitIcon /></span>
           <h4>Orbit a spot</h4>
-          <p>Stand anywhere and get a camera orbit of that spot, instantly. Nothing to place by hand.</p>
-          <span className="sc-best">Best for: fastest setup</span>
+          <p>Stand anywhere and the camera circles that spot.</p>
         </button>
       </div>
 
       {mode === 'drive' && (
         <div className="sc-detail">
-          <h5><SteeringWheelIcon />Drive or walk it</h5>
+          <h5><SteeringWheelIcon />Record yourself</h5>
           <ol className="steps">
             <li>
               {props.hasVicehook && props.menuKey !== null ? (
@@ -270,11 +265,14 @@ export function CreatePicker(props: {
 
       {mode === 'freecam' && (
         <div className="sc-detail">
-          <h5><CameraIcon />Walk the camera through it</h5>
+          <h5><CameraIcon />Place camera stops</h5>
           <ol className="steps">
-            <li>Press <b>Start Freecam Scene</b> — your camera detaches so you can fly or walk freely, no vehicle needed.</li>
             <li>
-              Fly or walk to the first spot you want the camera to stop at, then{' '}
+              Press <b>Start a camera route</b>. In the game the camera leaves you: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd>{' '}
+              <kbd>D</kbd> fly it and the mouse looks around.
+            </li>
+            <li>
+              Fly to the first view you want, then{' '}
               {props.camWaypointHotkeys.length > 0 ? (
                 <>press <kbd>{props.camWaypointHotkeys.join(' + ')}</kbd></>
               ) : (
@@ -282,19 +280,15 @@ export function CreatePicker(props: {
               )}{' '}or click <b>+ Add camera waypoint</b> in the app to mark it.
             </li>
             <li>
-              Move to the next spot and add another waypoint. <b>The order you add them in is the
-              order the camera flies on playback</b> — so just go stop to stop in the order you
-              want to show them. Once you have at least two stops, you can type an exact travel
-              time for the last leg, or nudge it, right in the waypoint editor.
+              Do the same at the next one. <b>The camera flies them in the order you add them.</b> How long it takes
+              between two can be changed any time.
             </li>
-            <li>Done adding stops? Name the scene and press <b>Save Scene</b> — the same Save button every scene uses.</li>
+            <li>Preview it, then name it and save.</li>
           </ol>
           {props.undoCamWaypointHotkeys.length > 0 && (
             <p className="meta-fine m-0">
-              Marked one in the wrong spot? Press{' '}
-              <kbd>{props.undoCamWaypointHotkeys.join(' + ')}</kbd> to undo just the last stop,
-              right away — no need to alt-tab out. To fix an earlier stop instead, open the stop
-              list below the button in the app and remove or reorder it there.
+              One in the wrong place? <kbd>{props.undoCamWaypointHotkeys.join(' + ')}</kbd> takes the last one back,
+              without leaving the game. Earlier ones can be moved or removed in the list of stops here.
             </p>
           )}
           <div className="row mt-12">
@@ -305,12 +299,12 @@ export function CreatePicker(props: {
               disabled={props.busy || !props.hasVicehook}
               title={
                 props.hasVicehook
-                  ? 'Fly or walk to a spot, then mark it as a camera stop — no timed input recorded, just an ordered list of places the camera glides between on playback.'
+                  ? 'Then fly to each view in the game and add a stop there.'
                   : 'Needs the VIceBench plugin.'
               }
               onClick={props.onStartFreecam}
             >
-              ◆ Start Freecam Scene
+              Start a camera route
             </button>
           </div>
           {!props.hasVicehook && (
