@@ -12,6 +12,7 @@ every release is tagged `vX.Y.Z` and published on
 - **VIceBench always finds its plugin in the game.** It asks Windows which copy the running game has loaded,
   and talks to that one, whatever folder is set. The in-game menu could open and spawn vehicles while nothing
   that needs VIceBench worked, because the two were looking in different folders.
+  If the loaded one is from another version, it says so, with a link to update it.
 - **VIceBench no longer freezes, and then closes, when you press Start and the game doesn't answer.** It
   waited for the plugin with the whole window, up to a minute. Setting a scene up, teleporting, capturing and
   recording now happen beside it, and Cancel works meanwhile. A plugin that isn't loaded is noticed after 10

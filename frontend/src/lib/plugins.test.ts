@@ -23,6 +23,10 @@ describe('pluginToInstall', () => {
     ).toBe('plugin-kerosene');
   });
 
+  it('knows an old one in the game', () => {
+    expect(pluginToInstall('The plugin in your game is from another version of VIceBench. Close the game and update it in App settings.')).toBe('plugin-natives');
+  });
+
   it('leaves other messages alone', () => {
     expect(pluginToInstall('Kerosene installed.')).toBeNull();
     expect(pluginToInstall('Pick a runner in App settings first.')).toBeNull();

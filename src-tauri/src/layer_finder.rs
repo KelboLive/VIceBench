@@ -545,6 +545,7 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                 Some(pid) if met != Some(pid) => crate::process_util::loaded_files(pid),
                 _ => Vec::new(),
             };
+            let mut just_met = false;
             let news = {
                 let mut guard = crate::commands::lock_app(&app);
                 let moved = match &playing {
@@ -559,6 +560,7 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                 let connected = connect(&mut guard, &loaded);
                 if connected.is_some() {
                     met = pid;
+                    just_met = true;
                 }
                 moved.or(news).or(connected.flatten())
             };
@@ -572,6 +574,12 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                     Ok(()) => {}
                 }
                 drop(guard);
+                let _ = handle.emit("app-state-changed", ());
+            }
+
+            // It may be an old one, in a folder that's never been updated.
+            if just_met {
+                crate::plugin_install::warn_if_outdated(&app);
                 let _ = handle.emit("app-state-changed", ());
             }
 

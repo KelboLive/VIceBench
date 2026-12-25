@@ -19,6 +19,7 @@ export function pluginNamed(name: string): PluginRow | null {
 
 /** The plugin a message asks to install (the backend's `needs_plugin`). */
 export function pluginToInstall(message: string): PluginRow | null {
+  if (/plugin in your game is from another version/.test(message)) return FOCUS_PLUGIN_ROWS.natives;
   const asked = /needs ([^.]+)\. Install it in App settings\./.exec(message);
   return asked === null ? null : pluginNamed(asked[1]);
 }
