@@ -216,6 +216,15 @@ jobs:
           # release-time checksum backstop still catches the drift.
           $pat = $env:PLUGIN_PIN_PAT
           if ($pat) {
+            # TEMP DIAGNOSTIC: print the token type and the identity it authenticates as
+            $prefix = $pat.Substring(0, [Math]::Min(4, $pat.Length))
+            Write-Host "DIAG token prefix: $prefix (length $($pat.Length))"
+            try {
+              $r = Invoke-RestMethod -Uri 'https://api.github.com/user' -Headers @{ Authorization = "Bearer $pat"; Accept = 'application/vnd.github+json' } -ErrorAction Stop
+              Write-Host "DIAG /user login: $($r.login) (id $($r.id), type $($r.type))"
+            } catch {
+              Write-Host "DIAG /user call failed: $($_.Exception.Message)"
+            }
             $pair = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$pat"))
             git -c "http.extraheader=AUTHORIZATION: basic $pair" push origin HEAD:refs/heads/main
           } else {
