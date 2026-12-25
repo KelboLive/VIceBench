@@ -397,7 +397,35 @@ pub fn drive_to(
     Ok(())
 }
 
-/// How a [`drive_to`] is getting on.
+/// Hands the player's vehicle to the game's driver for a whole route: through
+/// every point without stopping, round and round when `looped`. `false` when
+/// the plugin in the game is too old to know how.
+pub fn drive_route(
+    plugin_dir: &Path,
+    path: &[(f32, f32, f32)],
+    speed: f32,
+    style: crate::input_macro::DriveStyle,
+    looped: bool,
+) -> Result<bool> {
+    let path: Vec<String> = path
+        .iter()
+        .map(|(x, y, z)| format!("{x:.2},{y:.2},{z:.2}"))
+        .collect();
+    let command = json!({
+        "action": "drive_route",
+        "path": path.join(" "),
+        "speed": speed,
+        "driving_style": style.flags(),
+        "loop": looped,
+    });
+    match send_command(plugin_dir, &command, DEFAULT_TIMEOUT) {
+        Ok(_) => Ok(true),
+        Err(e) if format!("{e:#}").contains("is older than this version") => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// How a [`drive_to`] or [`drive_route`] is getting on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DriveProgress {
     pub active: bool,

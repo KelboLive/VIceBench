@@ -7,6 +7,20 @@ every release is tagged `vX.Y.Z` and published on
 
 ## [Unreleased]
 
+### Improved: finding the way
+
+- **Routes follow the real streets.** The roads on the map were a grid of 24 metre squares with gaps in the
+  bridges. They're traced again from the full-size map: 480 km of road with its junctions, highways that go
+  over a street without meeting it, and the way each side of a highway goes. A route takes the short way
+  without pointless turns, and carries on through a point instead of turning round on it. It shows while you
+  drag a point, too.
+- **Drives keep moving.** The whole route goes to the game's driver at once, so the car no longer brakes at
+  every point along it. Each point is in the middle of a street, never at a junction, and on the side of the
+  road the car is going, so it no longer turns back to reach one on the oncoming lane.
+- **A car that gets stuck gets out.** It tries the next point, then it's put back on the road where it is.
+  A point it can only circle is left out.
+- **The map says when no road leads to a point**, such as one on an island. Its picture has the newest streets.
+
 ### Fixed
 
 - **VIceBench always finds its plugin in the game.** It asks Windows which copy the running game has loaded,

@@ -33,6 +33,7 @@ These are the actions today:
 {"action": "seat_in_vehicle", "model": "10880000000000000001", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.57}
 {"action": "drive_to_coord", "x": 123.4, "y": -987.6, "z": 12.0, "speed": 15.0}
 {"action": "drive_stop"}
+{"action": "drive_route", "path": "0,0,0 300,0,0 300,300,0", "speed": 15.0, "driving_style": 786603, "loop": false}
 {"action": "get_drive"}
 {"action": "walk_to_coord", "x": 123.4, "y": -987.6, "speed": 1.5}
 {"action": "get_walk"}
@@ -88,6 +89,11 @@ a literal `"` (this plugin's command parser does no escaping).
 there's one beside the point. `survey_ground` takes the player to a spot and answers how high
 the ground is (`z`) and the highest thing within `reach` metres along the line `dx`, `dy`
 (`top`). `seat_in_vehicle` takes `"road": true` in place of `z` to start on the nearest road.
+
+`drive_route` drives through every point of `path` without stopping at any but
+the last, and goes round again when `loop` is true. Each point is taken on the
+lane that goes the route's way. A car that's stuck is sent to the next point,
+then put back on the road. `get_drive` counts the metres left on all of it.
 
 `drive_to_coord` hands the player's *current* car to the game's own AI
 driver, which follows the roads there and stops. It fails clearly

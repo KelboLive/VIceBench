@@ -27,6 +27,7 @@ import {
   MAP_HEIGHT,
   MAP_WIDTH,
   along,
+  cutOff,
   legsOf,
   lengthOf,
   metresBetween,
@@ -200,13 +201,7 @@ export function Planner(props: {
 
   // ── The route ─────────────────────────────────────────────────────────
   const shape = useMemo(() => ({ kind, points, streets, roundTrip }), [kind, points, streets, roundTrip]);
-  // Finding the way along the roads takes a moment: while a point is being
-  // dragged, straight lines stand in for it.
-  const legs = useMemo(() => {
-    if (dragging === null) return legsOf(shape);
-    const stops = roundTrip ? [...points, points[0]] : points;
-    return stops.slice(1).map((to, i): Spot[] => [stops[i], to]);
-  }, [shape, dragging, points, roundTrip]);
+  const legs = useMemo(() => legsOf(shape), [shape]);
   const line = useMemo(() => legs.flat(), [legs]);
   const metres = lengthOf(line);
   const speed = Number({ Drive: draft.driveSpeed, Walk: draft.walkSpeed, Fly: draft.flySpeed }[kind]);
@@ -227,6 +222,10 @@ export function Planner(props: {
     if (kind === 'Drive') {
       const off = points.findIndex(p => nearestRoad(p) === null);
       if (off >= 0) return `Point ${off + 1} is too far from a road to drive to. Move it closer to one.`;
+    }
+    if (dragging === null) {
+      const cut = cutOff(shape);
+      if (cut >= 0) return `No road leads to point ${cut + 1}. It may be on an island. Move it to the mainland.`;
     }
     if (sceneNames.includes(name)) return `You already have a scene called “${name}”.`;
     return null;
@@ -251,8 +250,8 @@ export function Planner(props: {
     change({ points: [...points, { ...spot, id }] });
     setSelected(id);
     setSay(
-      kind === 'Drive' && last !== undefined && metresBetween(last, spot) < 150
-        ? 'That’s close to the last point. The driver may skip points less than 150 m apart.'
+      kind === 'Drive' && last !== undefined && metresBetween(last, spot) < 90
+        ? 'That’s close to the last point. The driver may pass over points less than 90 m apart.'
         : null,
     );
   };

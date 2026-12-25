@@ -1260,6 +1260,13 @@ impl Engine {
                     plugin::drive_to(&self.dir, (to.x, to.y, to.z), speed, self.style)
                 }
             }
+            fn follow(&mut self, route: &[&Waypoint], speed: f32, looped: bool) -> Result<bool> {
+                if self.on_foot {
+                    return Ok(false);
+                }
+                let path: Vec<_> = route.iter().map(|w| (w.x, w.y, w.z)).collect();
+                plugin::drive_route(&self.dir, &path, speed, self.style, looped)
+            }
             fn progress(&mut self) -> Result<plugin::DriveProgress> {
                 if self.on_foot {
                     plugin::walk_progress(&self.dir)

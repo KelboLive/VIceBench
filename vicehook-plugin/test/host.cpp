@@ -168,6 +168,10 @@ const std::map<uint64_t, std::function<void()>>& natives() {
              out[2] = 0;
              g.ground(out[0], out[1], &out[2]);
              ptr(3)[0] = g.roadHeading;
+             if (g.twoSides) {  // north on the right at x 6, south on the left at -6
+                 out[0] = v(0).x > 0 ? 6.0f : -6.0f;
+                 ptr(3)[0] = v(0).x > 0 ? 0.0f : 3.14159f;
+             }
              ret(uint64_t(1));
          }},
     };

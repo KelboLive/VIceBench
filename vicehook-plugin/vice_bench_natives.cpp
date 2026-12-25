@@ -476,6 +476,30 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         autowalk::end("driving instead");
         const bool ok = autodrive::start(player, dest, speed, style, range, why);
         writeResult(resultPath, ok, ok ? "driving there" : why);
+    } else if (action == "drive_route") {
+        // Through every point of "path" ("x,y,z x,y,z ...") without stopping
+        // at any but the last; "loop" goes back to the first from there.
+        std::string path, speedStr, styleStr, loopStr, why;
+        std::vector<Vector3> route;
+        if (readField(json, "path", path)) {
+            for (const char* at = path.c_str(); *at;) {
+                char* end = nullptr;
+                float v[3] = {};
+                int n = 0;
+                for (; n < 3; ++n) {
+                    v[n] = strtof(at, &end);
+                    if (end == at || !std::isfinite(v[n])) break;
+                    at = *end == ',' ? end + 1 : end;
+                }
+                if (n < 3) break;
+                route.push_back(Vector3{v[0], v[1], v[2]});
+            }
+        }
+        const float speed = readField(json, "speed", speedStr) ? static_cast<float>(atof(speedStr.c_str())) : autodrive::kDefaultSpeed;
+        const int style = readField(json, "driving_style", styleStr) ? atoi(styleStr.c_str()) : autodrive::kStyleCalm;
+        autowalk::end("driving instead");
+        const bool ok = autodrive::startRoute(player, std::move(route), speed, style, readField(json, "loop", loopStr) && loopStr == "true", why);
+        writeResult(resultPath, ok, ok ? "driving the route" : why);
     } else if (action == "drive_stop") {
         const bool was = autodrive::active();
         autodrive::end("stopped");
