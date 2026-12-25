@@ -579,7 +579,10 @@ impl Bridge {
             }
             Some("setup") => {
                 let setup = &mut self.setup;
-                setup.weather = request.get("weather").cloned().or(setup.weather.take());
+                // Nothing after the = is the game's own weather again.
+                if let Some(weather) = request.get("weather") {
+                    setup.weather = Some(weather.clone()).filter(|w| !w.is_empty());
+                }
                 setup.wanted = number::<u8>(request, "wanted")
                     .map(|w| w.min(5))
                     .or(setup.wanted);
@@ -845,6 +848,14 @@ mod tests {
         assert!(!bridge.tick(&app).unwrap());
         assert!(!folder.join("request.txt").exists());
         assert_eq!(bridge.setup.wanted, Some(4));
+
+        // Given back to the game: the next scenes don't ask for one.
+        ask(&mut bridge, &app, "action=setup\nweather=am_rain\n");
+        assert_eq!(bridge.setup.weather.as_deref(), Some("am_rain"));
+        ask(&mut bridge, &app, "action=setup\nwanted=2\n");
+        assert!(bridge.setup.weather.is_some());
+        ask(&mut bridge, &app, "action=setup\nweather=\n");
+        assert_eq!(bridge.setup.weather, None);
     }
 
     #[test]

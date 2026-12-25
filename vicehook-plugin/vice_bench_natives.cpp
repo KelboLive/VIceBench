@@ -356,7 +356,10 @@ void runCommand(const std::string& json, const std::string& resultPath) {
             return;
         }
         actions::setWeather(name, readField(json, "frozen", frozenStr) && frozenStr == "true");
-        writeResult(resultPath, true, "weather set");
+        // The game says what it shows a moment later.
+        bool shows = false;
+        for (int waited = 0; waited < 1500 && !(shows = weather::taken()); waited += 100) WAIT(100);
+        writeResult(resultPath, true, shows ? "weather set" : "the game kept its own weather");
     } else if (action == "clear_wanted_level") {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(player);  // verified-medium
         writeResult(resultPath, true, "wanted level cleared");
@@ -587,6 +590,10 @@ void uiMain() {
     hud::say = pushToast;
     keyboardHandlerRegister(hud::onKey);
     for (;;) {
+        if (weather::tick()) {
+            hud::m.weather = -1;
+            pushToast("The game didn't take that weather");
+        }
         hud::tick();
         drawToasts();  // over the menu
         fly::tick(hud::m.view != hud::View::Closed);

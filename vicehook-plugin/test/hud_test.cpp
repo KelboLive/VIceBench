@@ -3,6 +3,7 @@
 #include <cmath>
 #include <filesystem>
 
+#include "../weather.h"
 #include "check.h"
 #include "host.h"
 
@@ -198,7 +199,7 @@ TEST(driving_to_the_picked_place) {
 TEST(the_setup_tab_changes_the_world_and_the_next_scene) {
     start();
     press(kMenu), press('Q');
-    CHECK(shown("Tempesta") && shown("Duke 1922") && shown("Clear"));
+    CHECK(shown("Tempesta") && shown("Duke 1922") && shown("The game's own"));
     dump("menu-setup");
     press(kEnter);
     app(400);
@@ -206,7 +207,7 @@ TEST(the_setup_tab_changes_the_world_and_the_next_scene) {
     press(kDown), press(kEnter);
     app(400);
     CHECK(world().weaponGiven == 0x63701876u);
-    press(kDown), press(kRight);
+    press(kDown), press(kRight), press(kRight);
     const auto& w = world().args["SET_WEATHER_TYPE"];
     CHECK(w.size() == 7 && w[1] == 1 && w[2] == 1);  // now and persistent: anything less does nothing
     press(kDown), press(kRight), press(kDown), press(kEnter);
@@ -533,7 +534,7 @@ TEST(a_held_arrow_repeats_and_a_click_beside_the_menu_closes_it) {
     start();
     press(kMenu);
     clickOn("Setup");
-    CHECK(shown("Clear"));
+    CHECK(shown("The game's own"));
     clickOn("Weather");
     for (const Draw& d : std::vector<Draw>(world().lastFrame))
         if (d.kind == 'i' && d.text.find("right.png") != std::string::npos) {
@@ -572,4 +573,40 @@ TEST(the_map_shows_where_you_are_and_how_far_it_is) {
     run(400);
     CHECK(shown("You") && shown("Port Gellhorn, 5.0 km away"));
     dump("mouse-you");
+}
+
+TEST(the_weather_shows_stays_and_is_given_back) {
+    start();
+    press(kMenu), press('Q'), press(kDown), press(kDown);
+    press(kRight);
+    run(100);
+    CHECK(shown("Clear") && world().sky == weather::joaat("am_clear"));
+    press(kRight), press(kRight);
+    run(100);
+    // The second change shows as well: nothing may hold the game's update.
+    CHECK(shown("Some clouds") && world().sky == weather::joaat("am_scattered_clouds") && !world().weatherFrozen);
+    app(1500);
+    world().weather = 0x222;  // a mission's
+    app(1200);
+    CHECK(world().sky == weather::joaat("am_scattered_clouds"));
+    press(kLeft), press(kLeft), press(kLeft);
+    run(200);
+    CHECK(shown("The game's own") && world().sky == 0x111 && world().weatherKept == 0);
+    world().weather = 0x222;
+    app(3000);
+    CHECK(world().sky == 0x222);  // its own again
+    app(500);
+    CHECK(has(g_asked, "weather=am_scattered_clouds\n") && has(g_asked, "weather=\n"));
+}
+
+TEST(a_weather_the_game_wont_have_is_said) {
+    start();
+    world().weatherRefused = true;
+    press(kMenu), press('Q'), press(kDown), press(kDown), press(kRight);
+    run(4500);
+    CHECK(shown("The game didn't take that weather") && shown("The game's own"));
+    CHECK(has(command(R"({"action":"set_weather","name":"am_rain","frozen":true})"), "kept its own weather"));
+    world().weatherRefused = false;
+    CHECK(has(command(R"({"action":"set_weather","name":"am_rain","frozen":true})"), "weather set"));
+    CHECK(world().sky == weather::joaat("am_rain"));
 }

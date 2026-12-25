@@ -49,7 +49,9 @@ no ground ever loads they go back where they were and the answer is
 itself is in `landing.h`. Weather `name` is one of
 the ids in Kerosene's `src/weather_types.inc` (e.g. `am_clear`,
 `am_sunny`, `am_overcast`, `am_rain`) — real id strings from the game's
-own `weather.xml`, not guesses. `get_weapon` returns whichever single
+own `weather.xml`, not guesses. It's kept until another is asked for: with `frozen`
+true it's also put back when something else changes it (`weather.h`). The answer's
+`message` says when the game kept its own. `get_weapon` returns whichever single
 weapon is currently equipped (not a full loadout or ammo count) as
 `weapon_hash` in its result; `give_weapon` re-equips that same hash
 later via ViceHook's own `giveWeapon` helper, not a raw native call.
