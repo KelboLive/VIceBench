@@ -5,7 +5,13 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
-## [Unreleased]
+## [0.18.0] - 2026-12-24
+
+The plain-language release. **Tests** replaces A/B testing and the Dashboard's Automation panel: say what
+you want to find out and VIceBench makes the runs and answers in a sentence. The Dashboard is rebuilt around
+one big Start button and how it went last time, App settings grows five pages and a search over all of them,
+and a finished run says how it went instead of where it was saved. Plain names replace the technical ones
+throughout, and recording a scene is three short steps.
 
 ### Changed
 
