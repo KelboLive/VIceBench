@@ -842,6 +842,16 @@ impl Monitor {
     /// reviewing a run's data should never be left wondering why its
     /// frame-time trace changes character partway through with no note of why.
     fn handle_presentmon_death(&mut self, pid: u32) {
+        // It ends with the game, usually a moment before that's noticed here.
+        if !crate::process_util::is_running(pid) {
+            self.frame_source = None;
+            crate::error_log::record(
+                crate::error_log::LogLevel::Warn,
+                "metrics",
+                "The game closed.",
+            );
+            return;
+        }
         if let Some(FrameSource::PresentMon(session)) = &self.frame_source
             && let Some(why) = session.last_words()
         {

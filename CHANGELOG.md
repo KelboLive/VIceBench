@@ -12,6 +12,8 @@ every release is tagged `vX.Y.Z` and published on
 - **With two copies of a layer, VIceBench goes with the one you're playing.** It used to stay with the first
   one it knew, so the plugins went into a folder the running game never looks in, and scenes stopped with
   "the plugin never received the command". That message now says what to do, with a link to the plugins.
+  Picking another folder by hand moves the plugins along with it too.
+- **The error log says "The game closed"** when it did, not that PresentMon exited unexpectedly.
 
 ## [0.18.0] - 2026-12-24
 

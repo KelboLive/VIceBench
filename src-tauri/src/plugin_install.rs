@@ -448,6 +448,7 @@ fn control_data_dir(mods_dir: &Path) -> PathBuf {
 /// not on to the last one's. A folder that isn't any layer's was set by hand,
 /// and stays.
 pub fn follow_layer(app: &mut App) {
+    leave_other_copies(app);
     let Some(active) = app.config.active_runner() else {
         return;
     };
@@ -474,23 +475,39 @@ pub fn follow_layer(app: &mut App) {
     }
 }
 
-/// After the folder of `layer` moved from `was` to another copy of it: talks to
-/// the plugins there, or to none until they're installed. Returns whether
-/// ViceBenchNatives is ready.
-pub fn move_to_copy(app: &mut App, layer: LayerId, was: &Path) -> bool {
+/// Stops talking to the plugins in another copy of the layer in effect, like an
+/// old version's, which the game that's played never loads. Uses the ones in
+/// this copy, or none until they're installed. A folder that isn't in a copy of
+/// the layer was set by hand, and stays. Returns whether anything changed.
+pub fn leave_other_copies(app: &mut App) -> bool {
+    let Some(layer) = app.config.active_runner() else {
+        return false;
+    };
+    let Some(root) = app.config.root_for(layer).map(Path::to_path_buf) else {
+        return false;
+    };
     let now = mods_dir_of(app, layer).map(|(dir, _)| dir);
     let with = |plugin: &str| now.clone().filter(|dir| dir.join(plugin).is_file());
-    let of_the_old_one =
-        |dir: &Option<PathBuf>| dir.as_ref().is_some_and(|dir| dir.starts_with(was));
-    if of_the_old_one(&app.config.vicehook_plugin_dir) {
+    let elsewhere = |dir: &Option<PathBuf>| {
+        dir.as_ref()
+            .and_then(|dir| dir.ancestors().find_map(crate::layer_finder::layer_at))
+            .is_some_and(|copy| {
+                copy.layer == layer && !crate::layer_finder::same_folder(&copy.root, &root)
+            })
+    };
+    let (natives, control) = (
+        elsewhere(&app.config.vicehook_plugin_dir),
+        elsewhere(&app.config.kerosene_addon_dir),
+    );
+    if natives {
         app.config.vicehook_plugin_dir = with(NATIVES_ASSET);
         app.input
             .set_scout_plugin_dir(app.config.vicehook_plugin_dir.clone());
     }
-    if of_the_old_one(&app.config.kerosene_addon_dir) {
+    if control {
         app.config.kerosene_addon_dir = with(CONTROL_ASSET).map(|dir| control_data_dir(&dir));
     }
-    app.config.vicehook_plugin_dir.is_some()
+    natives || control
 }
 
 /// The lightweight half of the plugin-status probe: everything that only

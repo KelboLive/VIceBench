@@ -78,7 +78,7 @@ fn is_game(exe: &Path) -> bool {
 }
 
 /// The layer whose install folder `dir` is.
-fn layer_at(dir: &Path) -> Option<Found> {
+pub(crate) fn layer_at(dir: &Path) -> Option<Found> {
     LayerId::all()
         .into_iter()
         .filter(|layer| can_tell(*layer))
@@ -447,11 +447,15 @@ fn follow_copy(app: &mut App, exe: &Path, followed: &mut Option<PathBuf>) -> Opt
     }
     let was = app.config.root_for(layer)?.to_path_buf();
     if same_folder(&was, &root) {
-        return None;
+        // The right folder, but maybe still with the plugins of the last one.
+        if !crate::plugin_install::leave_other_copies(app) {
+            return None;
+        }
+    } else {
+        app.config.set_root(layer, root.clone());
+        app.follow_layer();
     }
-    app.config.set_root(layer, root.clone());
-    app.follow_layer();
-    let ready = crate::plugin_install::move_to_copy(app, layer, &was);
+    let ready = app.config.vicehook_plugin_dir.is_some();
     let news = format!(
         "You're playing {} from {}, so VIceBench uses that copy now.",
         layer.display_name(),
@@ -467,7 +471,7 @@ fn follow_copy(app: &mut App, exe: &Path, followed: &mut Option<PathBuf>) -> Opt
     })
 }
 
-fn same_folder(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_folder(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
@@ -735,6 +739,10 @@ mod tests {
             app.config.vicehook_plugin_dir,
             Some(dir.path().join("mine"))
         );
+        // The folder was right already, but not the plugins'.
+        app.config.vicehook_plugin_dir = Some(mods(&dir.path().join("old")));
+        follow_copy(&mut app, &exe, &mut None).unwrap();
+        assert_eq!(app.config.vicehook_plugin_dir, Some(mods(&new)));
         // And the one in use isn't news.
         assert_eq!(follow_copy(&mut app, &exe, &mut None), None);
     }
