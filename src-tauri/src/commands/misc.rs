@@ -58,7 +58,7 @@ pub(crate) fn install_reference_pack_inner(app: &SharedApp) -> Result<AppState, 
     mutate(app, |a| a.apply_reference_pack_install(result))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn install_reference_pack(app: State<'_, SharedApp>) -> Result<AppState, String> {
     install_reference_pack_inner(&app)
 }
@@ -76,7 +76,7 @@ pub(crate) fn install_route_pack_inner(app: &SharedApp) -> Result<AppState, Stri
     mutate(app, |a| a.apply_route_pack_install(result))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn install_route_pack(app: State<'_, SharedApp>) -> Result<AppState, String> {
     install_route_pack_inner(&app)
 }

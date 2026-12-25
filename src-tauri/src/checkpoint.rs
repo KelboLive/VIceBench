@@ -194,6 +194,27 @@ pub fn set_up(
     apply_checkpoint(apply)
 }
 
+/// [`set_up`] on a thread of its own: it takes seconds, and minutes when the game
+/// is still loading. The apply has to be marked as in flight already.
+pub fn set_up_on_a_thread(app: &crate::commands::SharedApp, apply: CheckpointApply) {
+    let shared = app.clone();
+    let epoch = apply.epoch;
+    let finish = move |app: &crate::commands::SharedApp, result| {
+        // Dropped there when it was called off in the meantime.
+        crate::commands::lock_app(app).checkpoint_finish(epoch, result);
+    };
+    let carry_out = move || {
+        let result = set_up(&shared, &apply);
+        finish(&shared, result);
+    };
+    if let Err(e) = std::thread::Builder::new()
+        .name("vicebench-scene-setup".into())
+        .spawn(carry_out)
+    {
+        finish(app, Err(format!("couldn't start a thread: {e}")));
+    }
+}
+
 /// How long a game that's up gets to have a player in it.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(180);
 

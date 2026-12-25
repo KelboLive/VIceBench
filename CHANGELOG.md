@@ -9,6 +9,10 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Fixed
 
+- **VIceBench no longer freezes, and then closes, when you press Start and the game doesn't answer.** It
+  waited for the plugin with the whole window, up to a minute. Setting a scene up, teleporting, capturing and
+  recording now happen beside it, and Cancel works meanwhile. A plugin that isn't loaded is noticed after 10
+  seconds instead of 45.
 - **With two copies of a layer, VIceBench goes with the one you're playing.** It used to stay with the first
   one it knew, so the plugins went into a folder the running game never looks in, and scenes stopped with
   "the plugin never received the command". That message now says what to do, with a link to the plugins.

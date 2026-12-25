@@ -253,7 +253,7 @@ function scrapeCommands() {
   const commands = [];
   for (const f of files) {
     const text = readRepo(`${COMMANDS_DIR}/${f}`);
-    for (const m of text.matchAll(/#\[tauri::command\]/g)) {
+    for (const m of text.matchAll(/#\[tauri::command(?:\(async\))?\]/g)) {
       commands.push(parseCommand(text, m.index, `${COMMANDS_DIR}/${f}`));
     }
   }

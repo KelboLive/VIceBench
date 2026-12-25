@@ -2012,6 +2012,37 @@ fn stop_recording_without_waypoints_leaves_the_scene_positionless() {
 
 // ── Plugin install in-flight gate ────────────────────────────────────────
 
+/// Start is pressed on the window's thread: with a plugin that never answers, it
+/// still comes back at once, and it's the scene's setup that fails later.
+#[test]
+fn start_doesnt_wait_for_a_plugin_that_never_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut a = app.lock().unwrap();
+        a.config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+        let mut scene = crate::input_macro::Macro {
+            name: "Pier".to_string(),
+            ..Default::default()
+        };
+        a.monitor.set_attached_for_test(true);
+        scene.starting_checkpoint = "The pier".to_string();
+        scene.scene_state = Some(crate::input_macro::SceneState {
+            weather: String::new(),
+            ..Default::default()
+        });
+        a.scenes = vec![(dir.path().join("pier.json"), scene)];
+        a.selected_scene = Some(0);
+    }
+    let started = std::time::Instant::now();
+    request_start_benchmark_inner(&app).unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    let mut a = app.lock().unwrap();
+    assert!(a.checkpoint_apply_in_flight, "it's being set up meanwhile");
+    assert!(a.active_run.is_none());
+    a.drop_setup();
+}
+
 /// A companion-plugin install writes its `.asi` files and config OFF the lock,
 /// so the lock alone can't stop a benchmark from starting mid-install. The
 /// `plugin_install_in_flight` flag is what marks that window: Start must refuse

@@ -46,6 +46,10 @@ const GROUND_TELEPORT_TIMEOUT: Duration = Duration::from_secs(25);
 // Up to 5 s for the model to load, on top of two landings.
 const SEAT_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// The plugin says it has a command as soon as it sees it, however long that then
+/// takes. Without a word for this long, it isn't loaded.
+const HEARD_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Serializes command round-trips. The plugin protocol uses fixed filenames
 /// (`vicebench-command.json` / `vicebench-result.json`), so two concurrent
 /// calls (e.g. a weapon capture racing a checkpoint teleport) would interleave
@@ -120,7 +124,14 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
                 _ => bail!("the plugin returned a result without a boolean \"ok\" flag"),
             }
         }
-        if started.elapsed() > timeout {
+        let heard = ack_path.is_file();
+        if started.elapsed()
+            > if heard {
+                timeout
+            } else {
+                timeout.min(HEARD_TIMEOUT)
+            }
+        {
             let _ = std::fs::remove_file(&command_path);
             // An ack means the plugin was loaded and consumed this command
             // but never got around to writing a result -- a paused game or a
@@ -151,7 +162,7 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
             }
             bail!(
                 "the game didn't answer in {:.0} seconds. It needs the VIceBench plugin. Install it in App settings. If it's installed, restart the game",
-                timeout.as_secs_f32()
+                started.elapsed().as_secs_f32()
             );
         }
         thread::sleep(POLL_INTERVAL);

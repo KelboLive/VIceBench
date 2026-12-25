@@ -59,72 +59,60 @@ pub(super) fn ensure_scene_runs_on(
 /// The Start button: a scene with no starting checkpoint starts right
 /// away; one that declares a checkpoint arms the "in position?" gate
 /// instead (auto-applying its captured state first, if possible).
-pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState, String> {
-    // Phase 1 (locked): the re-entry guard, then decide how this start proceeds.
+fn prepare_start(app: &SharedApp) -> Option<CheckpointApply> {
+    // Locked: the re-entry guard, then decide how this start proceeds.
     // A benchmark or replay already injecting input would be doubled by a second
     // player thread, corrupting the run — so refuse. (The reference suite starts
     // its next scene by calling `App::start_benchmark` directly, so it isn't
     // subject to this gate.) A non-checkpointed scene starts right away; a
     // checkpointed one arms the gate and, if there's a captured state, hands back
     // the plugin I/O to run outside the lock.
-    enum Plan {
-        Busy,
-        // Boxed: CheckpointApply carries a whole scene state, and the other
-        // variants are trivial; this enum is short-lived control flow, so
-        // boxing keeps it small at no real cost.
-        Checkpoint(Option<Box<CheckpointApply>>),
-    }
-    let plan = {
-        let mut guard = crate::commands::lock_app(app);
-        if guard.active_run.is_some() || guard.input.is_playing() {
-            guard.notify(
-                "A benchmark or replay is already running — let it finish first.",
-                MessageKind::Warn,
-            );
-            Plan::Busy
-        } else if guard.plugin_install_in_flight {
-            // A companion-plugin install is still writing its `.asi` files and
-            // config off the lock; starting now would let the config fill-in
-            // land mid-run and the run be scored against a half-installed layer.
-            guard.notify(
-                "A plugin install is in progress — wait for it to finish before starting.",
-                MessageKind::Warn,
-            );
-            Plan::Busy
-        } else if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
-            // A previous checkpoint's teleport is still running unlocked.
-            // Preparing a second apply would let both plugin sequences
-            // interleave, and a stale finish could clear the marker while the
-            // newer teleport is still landing.
-            guard.notify(
-                "Still setting up the scene — give it a moment, then confirm.",
-                MessageKind::Warn,
-            );
-            Plan::Busy
-        } else {
-            let apply = guard.begin_start(None);
-            // Mark the upcoming unlocked teleport as in-flight so a Confirm
-            // landing during the round-trip is refused instead of starting a
-            // benchmark the teleport would then corrupt mid-run.
-            if let Some(apply) = &apply {
-                guard.mark_checkpoint_apply_in_flight(apply.epoch);
-            }
-            Plan::Checkpoint(apply.map(Box::new))
+    let mut guard = crate::commands::lock_app(app);
+    if guard.active_run.is_some() || guard.input.is_playing() {
+        guard.notify(
+            "A benchmark or replay is already running — let it finish first.",
+            MessageKind::Warn,
+        );
+        None
+    } else if guard.plugin_install_in_flight {
+        // A companion-plugin install is still writing its `.asi` files and
+        // config off the lock; starting now would let the config fill-in
+        // land mid-run and the run be scored against a half-installed layer.
+        guard.notify(
+            "A plugin install is in progress — wait for it to finish before starting.",
+            MessageKind::Warn,
+        );
+        None
+    } else if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
+        // A previous checkpoint's teleport is still running unlocked.
+        // Preparing a second apply would let both plugin sequences
+        // interleave, and a stale finish could clear the marker while the
+        // newer teleport is still landing.
+        guard.notify(
+            "Still setting up the scene — give it a moment, then confirm.",
+            MessageKind::Warn,
+        );
+        None
+    } else {
+        let apply = guard.begin_start(None);
+        // Mark the upcoming unlocked teleport as in-flight so a Confirm
+        // landing during the round-trip is refused instead of starting a
+        // benchmark the teleport would then corrupt mid-run.
+        if let Some(apply) = &apply {
+            guard.mark_checkpoint_apply_in_flight(apply.epoch);
         }
-    };
-    match plan {
-        // Phase 2 (UNLOCKED): the blocking plugin round-trip — telemetry keeps
-        // streaming and other commands stay responsive while the game is set up.
-        Plan::Checkpoint(Some(apply)) => {
-            let result = crate::checkpoint::set_up(app, &apply);
-            // Phase 3 (locked): record the outcome for the confirm row, but
-            // only if this attempt's epoch is still the current one (a Cancel
-            // or a newer Start during the unlocked round-trip moved it past).
-            mutate(app, |a| a.checkpoint_finish(apply.epoch, result))
-        }
-        // Nothing further to do; phase 1 already released the lock.
-        Plan::Busy | Plan::Checkpoint(None) => snapshot_only(app),
+        apply
     }
+}
+
+/// Answers right away, with the setting up on a thread of its own: it waits for
+/// the game, and up to a minute for a plugin that's busy. This runs on the
+/// window's thread, which can't wait for anything.
+pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState, String> {
+    if let Some(apply) = prepare_start(app) {
+        crate::checkpoint::set_up_on_a_thread(app, apply);
+    }
+    snapshot_only(app)
 }
 
 #[tauri::command]
@@ -229,7 +217,7 @@ pub(crate) fn stop_benchmark_inner(app: &SharedApp) -> Result<AppState, String> 
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stop_benchmark(app: State<'_, SharedApp>) -> Result<AppState, String> {
     stop_benchmark_inner(&app)
 }
@@ -388,7 +376,7 @@ pub(crate) fn cancel_relaunch_inner(app: &SharedApp) -> Result<AppState, String>
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cancel_relaunch(app: State<'_, SharedApp>) -> Result<AppState, String> {
     cancel_relaunch_inner(&app)
 }
@@ -484,7 +472,7 @@ pub(crate) fn delete_run_inner(app: &SharedApp, id: String) -> Result<AppState, 
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_run(app: State<'_, SharedApp>, id: String) -> Result<AppState, String> {
     delete_run_inner(&app, id)
 }
@@ -530,7 +518,7 @@ pub(crate) fn get_run_detail_inner(app: &SharedApp, id: String) -> Result<RunDet
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_run_detail(app: State<'_, SharedApp>, id: String) -> Result<RunDetail, String> {
     get_run_detail_inner(&app, id)
 }
@@ -545,7 +533,7 @@ pub(crate) fn repeatability_report_inner(
     Ok(crate::repeatability::assess_repeatability(&guard.history))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn repeatability_report(
     app: State<'_, SharedApp>,
 ) -> Result<crate::repeatability::RepeatabilityReport, String> {

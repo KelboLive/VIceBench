@@ -467,7 +467,7 @@ pub fn set_runner_pick(
 
 /// Replicates the old `apply_and_save` sequence exactly: re-resolve
 /// everything from the layer in effect, persist, and re-probe.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_app_config(
     handle: AppHandle,
     app: State<'_, SharedApp>,
@@ -744,7 +744,7 @@ pub(crate) fn plugin_status_inner(
     Ok(crate::plugin_install::verify_status(pending))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn plugin_status(
     app: State<'_, SharedApp>,
 ) -> Result<crate::plugin_install::CompanionPluginStatus, String> {
@@ -755,7 +755,7 @@ pub fn plugin_status(
 /// layer-in-effect's install folder against the pinned contract constants
 /// (see [`crate::contract_check`]). Local-only, read-only, no network —
 /// safe to call on every tab mount.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn check_contracts(
     app: State<'_, SharedApp>,
 ) -> Result<crate::contract_check::ContractCheckReport, String> {
@@ -976,7 +976,7 @@ pub(crate) fn kerosene_status_inner(
     extract(app, crate::kerosene_install::status)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn kerosene_status(
     app: State<'_, SharedApp>,
 ) -> Result<crate::kerosene_install::KeroseneStatus, String> {
@@ -1066,7 +1066,7 @@ pub(crate) fn presentmon_status_inner(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn presentmon_status(
     app: State<'_, SharedApp>,
 ) -> Result<crate::presentmon_install::PresentMonStatus, String> {
@@ -1326,7 +1326,7 @@ pub fn registry_update_status(
 /// badge off it. A layer the background pass hasn't covered yet reports
 /// "never_checked". Applying still goes through the review-then-apply flow —
 /// this only reports what the background pass saw.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn layer_freshness() -> Result<Vec<crate::commands::LayerFreshnessRow>, String> {
     Ok(crate::runner::LayerId::all()
         .into_iter()
