@@ -47,8 +47,8 @@ every release is tagged `vX.Y.Z` and published on
 - **The keys VIceBench listens for do one thing per press.** Holding the record key no longer starts and stops over
   and over, and letting go of it isn't part of the recording any more. The two that make a camera leg longer or
   shorter still repeat while held.
-- **Vehicles, weapons and places are picked in the same list.** Typing goes back to the best match, Enter picks what
-  you see, vehicles that can be used come first, and the list fits a small window.
+- **Vehicles, weapons and places are picked in the same list.** Typing goes back to the best match, the row Enter
+  picks is marked, vehicles that can be used come first, and the list fits a small window.
 
 ### Fixed
 

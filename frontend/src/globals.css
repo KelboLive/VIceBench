@@ -1657,13 +1657,15 @@ kbd {
   margin-bottom: 0;
   cursor: default;
 }
+/* The one Enter picks. The pointer moves it, so hovering has no look of its own. */
+.catalog-picker-row:hover { background: transparent; }
+.catalog-picker-row.selected { background: var(--sel); }
 
 .catalog-picker-slot { position: absolute; top: 0; left: 0; width: 100%; padding-bottom: 6px; }
 
 .catalog-picker-row-muted {
   opacity: 0.55;
 }
-.catalog-picker-row-muted:hover { background: transparent; }
 
 .catalog-picker-capture-note {
   margin-top: 2px;

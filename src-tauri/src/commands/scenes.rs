@@ -34,22 +34,29 @@ pub(crate) fn select_scene_inner(
     app: &SharedApp,
     index: Option<usize>,
 ) -> Result<AppState, String> {
-    let mut guard = lock_app(app);
-    if guard.selected_scene != index {
-        if guard.suite_active {
-            return Err(
-                "Several runs are going one after the other. Cancel them first, or let them finish."
-                    .to_string(),
-            );
+    let mut refused = false;
+    let state = mutate(app, |a| {
+        if a.selected_scene == index {
+            return;
+        }
+        if a.suite_active {
+            refused = true;
+            return;
         }
         // What's being set up in the game is the other scene. A game that's
         // being launched for one keeps it: that has its own copy.
-        if guard.pending_creator_run.is_none() {
-            guard.drop_setup();
+        if a.pending_creator_run.is_none() {
+            a.drop_setup();
         }
-        guard.selected_scene = index;
+        a.selected_scene = index;
+    })?;
+    if refused {
+        return Err(
+            "Several runs are going one after the other. Cancel them first, or let them finish."
+                .to_string(),
+        );
     }
-    Ok(snapshot(&guard))
+    Ok(state)
 }
 
 #[tauri::command]
