@@ -43,6 +43,7 @@ export function RawEditorCard({
   onEdit: (text: string) => void;
   onSave: () => void;
 }): ReactElement {
+  const file = path.split(/[\\/]/).pop() ?? path;
   const canSave = !loading && !busy && dirty && error === null;
   return (
     <div className="card">
@@ -50,25 +51,25 @@ export function RawEditorCard({
         <span className="group-head-icon" aria-hidden="true">
           <RawEditorIcon />
         </span>
-        <h3>Edit settings.ini directly</h3>
+        <h3>Edit {file} directly</h3>
         <span className="spacer" />
         <button type="button" className="btn teal small" disabled={!canSave} onClick={onSave}>
-          Save settings.ini
+          Save {file}
         </button>
       </div>
       <p className="desc">
-        {layerName} has no settings registry yet, so there are no typed dropdowns for it.
-        Edit the file directly — VIceBench writes it back exactly as you type it.
+        VIceBench has no list of {layerName}’s settings to pick from, so this is the file itself.
+        It’s saved exactly as you type it.
       </p>
       <p className="desc mono">{path}</p>
       {error !== null ? (
         <WarnBanner>{error}</WarnBanner>
       ) : loading ? (
-        <p className="desc muted">Loading settings.ini…</p>
+        <p className="desc muted">Loading {file}…</p>
       ) : (
         <textarea
           className="ini-editor"
-          aria-label="settings.ini contents"
+          aria-label={`${file} contents`}
           spellCheck={false}
           value={text}
           disabled={busy}

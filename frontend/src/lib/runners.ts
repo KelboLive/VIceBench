@@ -2,7 +2,7 @@ import type { RunnerOption } from './api.generated';
 
 /** The layers VIceBench is made for. Any other one is additional: described in
  * `layers.json`, and only used by someone who picks it. */
-const INTEGRATED = new Set(['vodka', 'larpmorebetter', 'larpcity']);
+const INTEGRATED = new Set(['vodka', 'larpmorebetter', 'larpcity', 'darner']);
 
 export const isIntegrated = (id: string): boolean => INTEGRATED.has(id);
 

@@ -576,7 +576,7 @@ function resolveType(raw, ctx) {
 
   let mapMatch = /^(?:BTreeMap|HashMap)\s*<([\s\S]+)>$/.exec(t);
   if (mapMatch) {
-    // Only a string-keyed, string-valued map renders as Record<string, string>.
+    // Only a string-keyed map of strings, or of lists of them, renders.
     // Parsing (rather than assuming) both generic args means a future
     // BTreeMap<String, SomeOtherType> fails loudly here instead of silently
     // emitting the wrong TypeScript (the same failure mode the serde-rename
@@ -594,14 +594,14 @@ function resolveType(raw, ctx) {
       );
     }
     const value = resolveType(valueRaw, ctx);
-    if (value.ts !== 'string') {
+    if (value.ts !== 'string' && value.ts !== 'string[]') {
       fail(
         `unsupported map value type "${valueRaw.trim()}" in "${raw}" — gen-api.mjs only renders ` +
-          `Record<string, string> for BTreeMap/HashMap; extend resolveType before using a ` +
+          `Record<string, string> and Record<string, string[]> for BTreeMap/HashMap; extend resolveType before using a ` +
           `non-string value type`,
       );
     }
-    return { ts: 'Record<string, string>', refs: value.refs };
+    return { ts: `Record<string, ${value.ts}>`, refs: value.refs };
   }
   if (t === "&'static [&'static str]" || t === '&[&str]') return { ts: 'string[]', refs: [] };
   if (t === "&'static str" || t === '&str' || t === 'String') return { ts: 'string', refs: [] };

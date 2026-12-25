@@ -231,6 +231,10 @@ pub struct AppConfig {
     /// than one is installed.
     #[serde(default, deserialize_with = "crate::runner::known_layer")]
     pub last_layer: Option<LayerId>,
+    /// What a layer that's told where the game is (Darner) was last started with
+    /// by hand, by its id. A run starts it the same way.
+    #[serde(default)]
+    pub started_with: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for AppConfig {
@@ -238,6 +242,7 @@ impl Default for AppConfig {
         Self {
             runner: None,
             last_layer: None,
+            started_with: BTreeMap::new(),
             layer_roots: BTreeMap::new(),
             vicehook_plugin_dir: None,
             kerosene_addon_dir: None,
@@ -526,6 +531,17 @@ impl AppConfig {
             .map(PathBuf::as_path)
     }
 
+    /// The arguments to start `runner` with, for a layer that's told where the
+    /// game is (see [`crate::launch::start_args`]).
+    pub fn start_args(&self, runner: LayerId) -> Option<Vec<String>> {
+        if !runner.is_told_the_game() {
+            return None;
+        }
+        let last = self.started_with.get(runner.descriptor().id);
+        let game = crate::game_scan::find_title(self, runner).map(|hit| hit.exe_path);
+        crate::launch::start_args(runner, last.map(Vec::as_slice), game.as_deref())
+    }
+
     /// Points a layer's install folder at `root`. Used when auto-detection
     /// finds a layer's folder at run time (see `App::start_benchmark`), so the
     /// find sticks instead of being re-probed on every start.
@@ -563,6 +579,7 @@ impl AppConfig {
         if let Some(runner) = self.active_runner()
             // The title's own name was VODKA's until 0.17.
             && (self.target_exe == crate::runner::contracts::TITLE_EXE
+                || self.target_exe == crate::runner::contracts::VODKA_OLD_EXE
                 || LayerId::all()
                     .iter()
                     .any(|r| self.target_exe == r.default_target_exe()))

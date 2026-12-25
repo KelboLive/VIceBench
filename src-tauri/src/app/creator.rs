@@ -58,7 +58,9 @@ impl App {
                 // decided HERE, not at Start: the pick may have changed while
                 // the game was closing, and the watcher follows the pick.
                 let watcher_switch = self.config.active_runner() != Some(runner);
+                let start_args = self.config.start_args(runner);
                 relaunch::RelaunchTransition::Relaunch {
+                    start_args,
                     scene,
                     runner,
                     root,

@@ -1631,8 +1631,9 @@ fn layer_freshness_reports_one_row_per_registered_layer() {
     assert_eq!(rows[1].runner, "larpmorebetter");
     assert_eq!(rows[2].runner, "larpcity");
     // Runtime layers follow, in `layers.json` order.
-    assert_eq!(rows[3].runner, "runtime_generic");
-    assert_eq!(rows[4].runner, "runtime_scan");
+    assert_eq!(rows[3].runner, "darner");
+    assert_eq!(rows[4].runner, "runtime_generic");
+    assert_eq!(rows[5].runner, "runtime_scan");
 
     // Nothing has been stored yet: every row is `never_checked`, with no
     // provenance and no changes counted.
@@ -1685,7 +1686,7 @@ fn layer_freshness_surfaces_a_stored_result() {
     assert_eq!(vodka.setting_count, Some(42));
     assert_eq!(vodka.change_count, 3);
     assert_eq!(vodka.error, None);
-    assert_eq!(vodka.display_name, "VODKA");
+    assert_eq!(vodka.display_name, "VODKA Continued");
 
     // The uncovered layers stay `never_checked` — the stored row doesn't
     // bleed into them.

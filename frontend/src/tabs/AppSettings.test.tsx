@@ -202,7 +202,7 @@ describe('AppSettings paths card', () => {
   it('waits with saving while typing, and Browse fills the field', async () => {
     apiMock.pickFolder.mockResolvedValue('C:/picked/vodka');
     await renderAppSettings();
-    const row = kvRow('VODKA folder');
+    const row = kvRow('VODKA Continued folder');
     const input = row.querySelector('input');
     if (!input) throw new Error('no input in the VODKA folder row');
     input.focus();
@@ -218,7 +218,7 @@ describe('AppSettings paths card', () => {
 
   it('Browse cancels leave the field untouched', async () => {
     await renderAppSettings();
-    const row = kvRow('VODKA folder');
+    const row = kvRow('VODKA Continued folder');
     const input = row.querySelector('input');
     if (!input) throw new Error('no input in the VODKA folder row');
     fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
@@ -230,7 +230,7 @@ describe('AppSettings paths card', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     apiMock.pickFolder.mockRejectedValue(new Error('dialog plugin unavailable'));
     await renderAppSettings();
-    const row = kvRow('VODKA folder');
+    const row = kvRow('VODKA Continued folder');
     fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
     await flush();
     expect(screen.getByText('dialog plugin unavailable')).toBeInTheDocument();
@@ -296,7 +296,7 @@ describe('AppSettings daily/advanced split', () => {
   it('keeps the daily path rows visible and collapses the rest under "Advanced paths"', async () => {
     await renderAppSettings({}, 'Game and plugins');
     // The daily rows render outside the disclosure, so they're always reachable.
-    expect(kvRow('VODKA folder')).not.toBeNull();
+    expect(kvRow('VODKA Continued folder')).not.toBeNull();
     expect(kvRow('Kerosene addon dir')).not.toBeNull();
     const head = screen.getByRole('button', { name: 'Advanced paths' });
     expect(head).toHaveAttribute('aria-expanded', 'false');
@@ -581,7 +581,7 @@ describe('AppSettings contract check', () => {
     expect(screen.getByText("Everything's in place")).toBeInTheDocument();
     // Nothing's wrong, so there's nothing to list.
     expect(screen.queryByText('Install folder marker')).toBeNull();
-    expect(screen.getByText(/Layer in effect: VODKA — C:\/games\/VODKA/)).toBeInTheDocument();
+    expect(screen.getByText(/Layer in effect: VODKA Continued — C:\/games\/VODKA/)).toBeInTheDocument();
   });
 
   it('renders a failed row with the bad tone and its detail', async () => {
@@ -785,7 +785,7 @@ describe('AppSettings save', () => {
       runner: { pick: 'vodka', auto: 'vodka', options: RUNNER_OPTIONS },
     });
     // Edit the draft: a path and a hotkey that's turned off.
-    fireEvent.change(kvRow('VODKA folder').querySelector('input')!, {
+    fireEvent.change(kvRow('VODKA Continued folder').querySelector('input')!, {
       target: { value: 'C:/saved/vodka' },
     });
     openPage('Keys');
@@ -842,7 +842,7 @@ describe('AppSettings saving by itself', () => {
   it('saves what was typed when the tab is left', async () => {
     apiMock.saveAppConfig.mockImplementation(echo);
     const { unmount } = await renderAppSettings();
-    const input = kvRow('VODKA folder').querySelector('input')!;
+    const input = kvRow('VODKA Continued folder').querySelector('input')!;
     input.focus();
     fireEvent.change(input, { target: { value: 'C:/typed' } });
     unmount();
@@ -962,7 +962,7 @@ describe('AppSettings command failures', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     apiMock.pickFolder.mockRejectedValue(new Error('folder picker boom'));
     await renderAppSettings();
-    const row = kvRow('VODKA folder');
+    const row = kvRow('VODKA Continued folder');
     fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
     await flush();
     expect(screen.getByText('folder picker boom')).toBeInTheDocument();

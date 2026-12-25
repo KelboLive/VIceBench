@@ -735,6 +735,14 @@ fn resolve_effective_values(
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    /// The built-in layers whose settings VIceBench has a list of.
+    fn with_settings() -> impl Iterator<Item = LayerId> {
+        LayerId::ALL
+            .into_iter()
+            .filter(|layer| !layer.descriptor().settings_source.is_empty())
+    }
+
     use serde::Serialize;
 
     #[test]
@@ -950,7 +958,7 @@ mod tests {
         // through the pure resolution helpers (no process-global override
         // store), the same path `capture_effective` takes with the vendored
         // registry.
-        for runner in LayerId::ALL {
+        for runner in with_settings() {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("settings.ini");
             std::fs::write(
@@ -1290,7 +1298,7 @@ mod tests {
 
     #[test]
     fn every_dropdown_choice_writes_its_raw_text_to_the_file() {
-        for runner in LayerId::ALL {
+        for runner in with_settings() {
             assert_registry_is_dropdown_safe(runner);
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("settings.ini");
@@ -1304,7 +1312,7 @@ mod tests {
 
     #[test]
     fn choosing_default_writes_no_line_for_that_setting() {
-        for runner in LayerId::ALL {
+        for runner in with_settings() {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("settings.ini");
             for s in ini_settings(runner) {
@@ -1330,7 +1338,7 @@ mod tests {
         // with comments, a foreign key, and two existing settings. Change one
         // dropdown and save; the change lands, the others and the foreign
         // content survive byte-for-byte.
-        for runner in LayerId::ALL {
+        for runner in with_settings() {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("settings.ini");
             let settings = ini_settings(runner);
@@ -1462,7 +1470,7 @@ mod tests {
 
     fn registry_snapshot() -> Snapshot {
         let mut registries = BTreeMap::new();
-        for runner in LayerId::ALL {
+        for runner in with_settings() {
             registries.insert(
                 runner.descriptor().snapshot_key,
                 SnapshotRegistry {

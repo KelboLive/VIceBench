@@ -322,7 +322,7 @@ describe('GameSettings save bar visibility', () => {
     fireEvent.click(screen.getByRole('option', { name: '1' }));
     await flush();
 
-    const save = screen.getByRole('button', { name: 'Save settings.ini' });
+    const save = screen.getByRole('button', { name: /^Save .*settings\.ini$/ });
     expect(save).toBeEnabled();
     // Enabled → no leftover disabled-reason title.
     expect(save).not.toHaveAttribute('title');
@@ -434,7 +434,7 @@ describe('GameSettings raw editor fallback (no registry)', () => {
     await renderGameSettings({ runner: editorRunner, settings: rawSettings });
     await flush();
 
-    const editor = screen.getByRole('textbox', { name: 'settings.ini contents' }) as HTMLTextAreaElement;
+    const editor = screen.getByRole('textbox', { name: /settings\.ini contents$/ }) as HTMLTextAreaElement;
     expect(editor.value).toBe('[Settings]\nhdr=on\n');
     // No typed surface: no search box, no typed save/reset bar.
     expect(screen.queryByRole('textbox', { name: 'Search settings' })).toBeNull();
@@ -452,10 +452,10 @@ describe('GameSettings raw editor fallback (no registry)', () => {
     await renderGameSettings({ runner: editorRunner, settings: rawSettings });
     await flush();
 
-    const save = screen.getByRole('button', { name: 'Save settings.ini' });
+    const save = screen.getByRole('button', { name: /^Save .*settings\.ini$/ });
     expect(save).toBeDisabled();
 
-    const editor = screen.getByRole('textbox', { name: 'settings.ini contents' });
+    const editor = screen.getByRole('textbox', { name: /settings\.ini contents$/ });
     fireEvent.change(editor, { target: { value: '[Settings]\nhdr=on\n' } });
     expect(save).toBeEnabled();
 
@@ -470,6 +470,6 @@ describe('GameSettings raw editor fallback (no registry)', () => {
     await flush();
 
     expect(screen.getByText(/Couldn't read settings\.ini: denied/)).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'settings.ini contents' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /settings\.ini contents$/ })).toBeNull();
   });
 });

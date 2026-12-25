@@ -470,6 +470,7 @@ const appConfigShape: AppConfig = {
   onboarding_dismissed: false,
   clashing_hotkeys_moved: true,
   last_layer: null,
+  started_with: {},
 };
 
 const stepFocusShape: StepFocus = { card: '', row: null };
@@ -610,7 +611,7 @@ const telemetryShape: Telemetry = {
 
 // ── Enum tokens (hand-written TS lists vs the vectors) ───────────────────
 
-const RUNNER_TOKENS: readonly Runner[] = ['vodka', 'larpmorebetter', 'larpcity'];
+const RUNNER_TOKENS: readonly Runner[] = ['vodka', 'larpmorebetter', 'larpcity', 'darner'];
 const MESSAGE_KIND_TOKENS: readonly MessageKind[] = ['Info', 'Warn', 'Error'];
 const FRAME_SOURCE_TOKENS: readonly FrameSourceKind[] = ['WindowCaption', 'PresentMon'];
 const AB_AXIS_TOKENS: readonly AbAxis[] = ['Build', 'Settings', 'Custom'];
@@ -668,7 +669,7 @@ describe('wire shapes — shared parity vectors (Rust mirror: app.rs)', () => {
 });
 
 describe('wire enum tokens — hand-written TS lists vs the vectors', () => {
-  it('Runner: lowercase tokens, all three layers, in auto-detect order', () => {
+  it('Runner: lowercase tokens, all built-in layers, in auto-detect order', () => {
     expect(runActive.runner.options.map((option) => option.id)).toEqual(RUNNER_TOKENS);
   });
 

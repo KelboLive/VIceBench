@@ -17,7 +17,8 @@ dismiss it any time.
 Grab the latest [release](https://github.com/KelboLive/VIceBench/releases)
 and run the Windows installer (`.msi` or `-setup.exe`). VIceBench is
 portable: it keeps its config, scenes and run history next to the exe —
-nothing is written to the registry or `%APPDATA%`.
+the only thing it writes elsewhere is the entry that opens `.vicescene` files
+in VIceBench.
 
 Take the `-setup.exe` if you want VIceBench to update itself: when a new version
 is out, the sidebar says so and installs it with one click. With the `.msi` it
@@ -31,13 +32,13 @@ Launch VIceBench and open the **App settings** tab:
   existing VODKA setup keeps working untouched); a manual pick always wins
   and is remembered. The list includes the three built-ins plus any runtime
   layers described in `layers.json` next to the exe.
-- **VODKA folder** / **larp-more-better folder** / **LARPCity folder**
+- **VODKA Continued folder** / **larp-more-better folder** / **LARPCity folder** / **Darner folder**
   (under Paths) — wherever that layer's install lives. VIceBench finds your
   `settings.ini` from it. If you don't use VODKA's launcher, leave the folder
   blank and set **settings.ini override** instead. A runtime layer auto-detects
   through its `layers.json` install markers, or you can point
   **settings.ini override** at its file.
-- **Target exe** — defaults per runner (`vodka.exe` under
+- **Target exe** — defaults per layer (`vodka-continued.exe` or `vodka.exe` under
   VODKA, `larp.exe` under larp-more-better and LARPCity); change it if your
   build names the executable differently.
 - **Your hardware** — a CPU/GPU/RAM snapshot with the driver auto-read from
@@ -50,8 +51,8 @@ The **Layer check** card on the same tab probes the install folder against
 the pinned layer contracts (process name, caption marker, settings.ini
 location) — if a layer update broke something, it shows up there first.
 
-A layer with no settings registry (a runtime layer from `layers.json`) opens
-**Game settings** as a raw `settings.ini` editor, saved byte-for-byte; applying
+A layer VIceBench has no list of settings for (Darner, or one from `layers.json`)
+opens **Game settings** as its settings file, saved exactly as you type it; applying
 an upstream registry from the **New settings from the layer** card switches it
 to the typed editor. See [benchmark.md](benchmark.md#describing-another-layer-in-layersjson)
 for the `layers.json` fields.
@@ -178,7 +179,7 @@ plugin READMEs.
 
 - [benchmark.md](benchmark.md) — the full user-facing walkthrough.
 - [benchmark.md § Describing another layer in `layers.json`](benchmark.md#describing-another-layer-in-layersjson) —
-  the data-driven layer registry for layers beyond the three built-ins.
+  the data-driven layer registry for layers beyond the built-in ones.
 - [scene-pack.md](scene-pack.md) — building and sharing reference scene packs.
 - [route-pack/README.md](../route-pack/README.md) — bundled route files.
 - The plugin READMEs — command protocols and per-call confidence grades.

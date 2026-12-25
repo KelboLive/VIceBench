@@ -54,6 +54,8 @@ pub enum RelaunchTransition {
         /// Carried through from the original [`PendingCreatorRun`] — see its
         /// own `cold_launch` doc comment.
         cold_launch: bool,
+        /// See [`crate::app_config::AppConfig::start_args`].
+        start_args: Option<Vec<String>>,
     },
     /// `WaitAttach` → capture the settings in effect and start the run.
     CompleteStart { pending: PendingCreatorRun },
@@ -137,6 +139,7 @@ pub fn apply_relaunch_transition(transition: RelaunchTransition) -> RelaunchOutc
             watcher_switch,
             settings_ini_override,
             cold_launch,
+            start_args,
         } => apply_relaunch(
             scene,
             runner,
@@ -145,6 +148,7 @@ pub fn apply_relaunch_transition(transition: RelaunchTransition) -> RelaunchOutc
             watcher_switch,
             settings_ini_override,
             cold_launch,
+            start_args,
         ),
         RelaunchTransition::CompleteStart { pending } => {
             // Same resolution `apply_creator_picture` used to apply the
@@ -172,6 +176,7 @@ pub fn apply_relaunch_transition(transition: RelaunchTransition) -> RelaunchOutc
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply_relaunch(
     scene: Macro,
     runner: LayerId,
@@ -180,6 +185,7 @@ fn apply_relaunch(
     watcher_switch: bool,
     settings_ini_override: Option<PathBuf>,
     cold_launch: bool,
+    start_args: Option<Vec<String>>,
 ) -> RelaunchOutcome {
     let (applied_ini, data_root) = match creator.as_ref() {
         Some(creator) => {
@@ -195,15 +201,20 @@ fn apply_relaunch(
         }
         None => (None, None),
     };
-    let cmd = match crate::launch::launch_command(runner, &root, data_root.as_deref()) {
+    let cmd = match crate::launch::launch_command(
+        runner,
+        &root,
+        data_root.as_deref(),
+        start_args.as_deref(),
+    ) {
         Ok(c) => c,
         Err(e) => {
-            // Defensive: `launch_command` has no fallible arm today, so this
-            // never actually fires, but if it ever does, the picture (if
-            // applied) must not be left behind with no run to restore it.
+            // A layer that's told where the game is, when nobody knows. The
+            // picture (if applied) must not be left behind with no run to
+            // restore it.
             undo_applied_picture(applied_ini.as_deref(), data_root.as_deref());
             return RelaunchOutcome::RelaunchFailed {
-                message: format!("Couldn't build the launch command: {e:#}"),
+                message: format!("Couldn't start {}: {e:#}.", runner.display_name()),
                 watcher_switch,
             };
         }

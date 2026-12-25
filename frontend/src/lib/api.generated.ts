@@ -134,6 +134,7 @@ export interface AppConfig {
   onboarding_dismissed: boolean;
   clashing_hotkeys_moved: boolean;
   last_layer: Runner | null;
+  started_with: Record<string, string[]>;
 }
 
 export interface AppState {
