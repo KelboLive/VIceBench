@@ -1608,8 +1608,11 @@ kbd {
 
 /* ---------- catalog picker (vehicle/weapon browse modal) ---------- */
 .catalog-picker {
+  display: flex;
+  flex-direction: column;
   width: 640px;
   max-width: 100%;
+  max-height: calc(100vh - 48px);
 }
 
 .catalog-picker-search {
@@ -1618,6 +1621,7 @@ kbd {
 }
 
 .catalog-picker-categories {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -1642,7 +1646,9 @@ kbd {
 }
 
 .catalog-picker-rows {
-  max-height: 420px;
+  /* What gives way in a small window: the hint under it stays in view. */
+  flex: 0 1 420px;
+  min-height: 120px;
   overflow-y: auto;
   position: relative;
 }

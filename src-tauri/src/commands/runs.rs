@@ -300,7 +300,7 @@ pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, S
     Ok(snapshot(&guard))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn queue_reference_suite(app: State<'_, SharedApp>) -> Result<AppState, String> {
     queue_reference_suite_inner(&app)
 }

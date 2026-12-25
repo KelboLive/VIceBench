@@ -42,8 +42,24 @@ every release is tagged `vX.Y.Z` and published on
   A point it can only circle is left out.
 - **The map says when no road leads to a point**, such as one on an island. Its picture has the newest streets.
 
+### Changed
+
+- **The keys VIceBench listens for do one thing per press.** Holding the record key no longer starts and stops over
+  and over, and letting go of it isn't part of the recording any more. The two that make a camera leg longer or
+  shorter still repeat while held.
+- **Vehicles, weapons and places are picked in the same list.** Typing goes back to the best match, Enter picks what
+  you see, vehicles that can be used come first, and the list fits a small window.
+
 ### Fixed
 
+- **Picking another scene during the countdown** no longer starts it from where the last one was being set up.
+- **A new output folder** is used for tests and watches at once. They went to the old one until the next start, and
+  then seemed to be gone.
+- **Saving the app's settings** keeps the scene you had picked.
+- **The layer can't be changed while a game VIceBench started for a scene is open.** It lost track of that game and
+  could put your settings back too early.
+- **One message for one problem.** Every warning was followed by another that said a new error was logged.
+- **Dialogs are above everything else.** The layer button showed through them.
 - **Camera stops can be dragged into another order on Windows.** The window kept every drag to itself.
 - **Adding a scene someone sent you never replaces one of yours.** With exactly the same name it did, without a
   word. It gets a number now ("Coast drive 2"), and adding the same file twice says you already have it.

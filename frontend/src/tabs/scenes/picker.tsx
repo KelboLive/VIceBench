@@ -179,7 +179,11 @@ export function Picker<T>({
                     ]
                       .filter(Boolean)
                       .join(' ')}
-                    onMouseEnter={() => setCursor({ asked, at: index })}
+                    // Not on entering: that also happens when a new list turns
+                    // up under a pointer that's resting there.
+                    onMouseMove={() => {
+                      if (index !== at) setCursor({ asked, at: index });
+                    }}
                   >
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div className="name" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>

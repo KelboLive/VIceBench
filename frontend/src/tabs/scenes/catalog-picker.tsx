@@ -68,15 +68,15 @@ export function CatalogPickerModal(props: {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(ALL);
   const categories = useMemo(() => countBy(rows ?? [], row => row.category), [rows]);
-  const found = useMemo(
-    () =>
-      (rows ?? []).filter(
-        row =>
-          (category === ALL || row.category === category) &&
-          matches(search, [row.label, row.name, row.category, row.meta]),
-      ),
-    [rows, search, category],
-  );
+  // The ones that can be picked come first.
+  const found = useMemo(() => {
+    const all = (rows ?? []).filter(
+      row =>
+        (category === ALL || row.category === category) &&
+        matches(search, [row.label, row.name, row.category, row.meta]),
+    );
+    return [...all.filter(row => row.resolvable), ...all.filter(row => !row.resolvable)];
+  }, [rows, search, category]);
 
   return (
     <Picker

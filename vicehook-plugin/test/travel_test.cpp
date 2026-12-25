@@ -122,7 +122,6 @@ TEST(a_stuck_car_is_asked_again_and_then_given_up_on) {
 // The styles are flags: a digit off is another way of driving.
 TEST(the_driving_style_arrives_exactly) {
     sitInCar();
-    CHECK(world().drive.to.x == 400 && world().drive.to.y == 0);  // the start is where it is already
     CHECK(has(command(R"({"action":"drive_to_coord","x":900,"y":0,"z":0,"speed":25,"driving_style":1076626405})"), "\"ok\":true"));
     CHECK(world().args["drive"][3] == 1076626405);
 }

@@ -145,7 +145,7 @@ describe('CatalogPickerModal', () => {
   it('typing starts at the first match again, and Enter right after picks it', () => {
     const { onUseForScene } = renderPicker();
     const search = screen.getByLabelText('Search vehicles');
-    fireEvent.mouseEnter(screen.getByText('Coquette D10').closest('[role="option"]') as HTMLElement);
+    fireEvent.mouseMove(screen.getByText('Coquette D10').closest('[role="option"]') as HTMLElement);
     fireEvent.change(search, { target: { value: 'e' } });
     expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
     fireEvent.change(search, { target: { value: 'coq' } });
