@@ -2262,11 +2262,13 @@ pub fn spawn_vehicle_by_name(app: State<'_, SharedApp>, name: String) -> Result<
 
 // ── Scene dialogs (combined: pick + act + notify) ───────────────────────
 
-/// Whether two scenes are one and the same, whoever has them.
+/// Whether two scenes are one and the same, whoever has them and whatever they
+/// call it: one of yours may have got a number when it was added.
 fn same_scene(a: &Macro, b: &Macro) -> bool {
     let plain = |scene: &Macro| {
         let mut scene = scene.clone();
         scene.imported = false;
+        scene.name.clear();
         serde_json::to_value(scene).ok()
     };
     plain(a).is_some_and(|a| Some(a) == plain(b))
@@ -2388,10 +2390,7 @@ fn shared_scene(a: &App, scene: &Macro, bytes: usize) -> SharedScene {
     });
     let name = scene.name.trim().to_string();
     SharedScene {
-        already: a
-            .scenes
-            .iter()
-            .any(|(_, mine)| mine.name == scene.name && same_scene(mine, scene)),
+        already: a.scenes.iter().any(|(_, mine)| same_scene(mine, scene)),
         added_as: unused_name(a, &name).unwrap_or_else(|| name.clone()),
         name,
         can_try: kind != SharedKind::Recording,
@@ -2462,11 +2461,9 @@ pub(crate) fn add_scene_inner(app: &SharedApp, text: &str) -> Result<AppState, S
     mutate(app, |a| {
         let theirs = scene.name.trim().to_string();
         // The same file twice is one scene.
-        if a.scenes
-            .iter()
-            .any(|(_, mine)| mine.name == scene.name && same_scene(mine, &scene))
-        {
-            a.notify(format!("You already have \"{theirs}\"."), MessageKind::Info);
+        if let Some((_, mine)) = a.scenes.iter().find(|(_, mine)| same_scene(mine, &scene)) {
+            let text = format!("You already have \"{}\".", mine.name);
+            a.notify(text, MessageKind::Info);
             return;
         }
         // Never over one already here: scenes name

@@ -1172,6 +1172,10 @@ fn importing_never_replaces_a_scene_of_yours() {
     let state = import(&scene("Beach Patrol", 1.0));
     assert_eq!(state.scenes.len(), 3);
     assert!(state.message.unwrap().text.contains("already have"));
+    // Nor does one that got a number here.
+    let state = import(&scene("Beach Patrol", 2.0));
+    assert_eq!(state.scenes.len(), 3);
+    assert!(state.message.unwrap().text.contains("\"Beach Patrol 2\""));
 
     let mine = Macro::load(&dir.path().join("Beach_Patrol.vmacro.json")).unwrap();
     assert_eq!(
