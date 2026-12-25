@@ -561,7 +561,7 @@ export function FrameTimingCard(props: {
 const HOTKEYS = [
   { key: 'game_menu_hotkey', label: 'In-game menu', about: "Opens VIceBench's menu in the game. During a recording it stops the recording. F1 to F12 belong to the game's layers and Kerosene." },
   { key: 'recording_hotkey', label: 'Record a scene', about: 'Starts and stops a recording.' },
-  { key: 'cam_waypoint_hotkey', label: 'Add a camera stop', about: 'While you build a camera flight: marks the spot where you are.' },
+  { key: 'cam_waypoint_hotkey', label: 'Add a camera stop', about: 'While you build a camera flight: keeps what the camera shows.' },
   { key: 'undo_cam_waypoint_hotkey', label: 'Undo the last stop', about: 'Takes away the camera stop you added last.' },
   { key: 'cam_waypoint_leg_increase_hotkey', label: 'Slower last leg', about: 'Gives the flight to the last stop more time.' },
   { key: 'cam_waypoint_leg_decrease_hotkey', label: 'Faster last leg', about: 'Gives the flight to the last stop less time.' },

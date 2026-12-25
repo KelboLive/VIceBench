@@ -302,6 +302,51 @@ pub fn get_position(plugin_dir: &Path) -> Result<(f32, f32, f32, f32)> {
     position_from(&value)
 }
 
+/// What a camera stop put down now shows: a place, and the pitch and yaw of the
+/// camera there, in degrees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub pitch: f32,
+    pub yaw: f32,
+}
+
+/// The camera's view while one is being flown. Otherwise the player's: level,
+/// and the way they face.
+pub fn get_view(plugin_dir: &Path) -> Result<View> {
+    let value = send_command(
+        plugin_dir,
+        &json!({"action": "get_position"}),
+        DEFAULT_TIMEOUT,
+    )?;
+    let (x, y, z, heading) = position_from(&value)?;
+    let cam = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_f64)
+            .map(|v| v as f32)
+            .filter(|v| v.is_finite())
+    };
+    let flown = || {
+        Some(View {
+            x: cam("cam_x")?,
+            y: cam("cam_y")?,
+            z: cam("cam_z")?,
+            pitch: cam("cam_pitch")?,
+            yaw: cam("cam_yaw")?,
+        })
+    };
+    Ok(flown().unwrap_or(View {
+        x,
+        y,
+        z,
+        pitch: 0.0,
+        yaw: heading.to_degrees(),
+    }))
+}
+
 /// [`get_position`], and the model being driven when the player is at the
 /// wheel. A plugin older than that answer reads as nobody driving.
 pub fn get_standing(plugin_dir: &Path) -> Result<Standing> {
@@ -859,6 +904,33 @@ mod tests {
             .to_string();
         assert!(err.contains("parsing"), "unexpected error: {err}");
         plugin.join().unwrap();
+    }
+
+    #[test]
+    fn a_stop_shows_what_the_flown_camera_does() {
+        let view = |answer| {
+            let dir = tempfile::tempdir().unwrap();
+            let plugin = fake_plugin(dir.path().to_path_buf(), 1, answer);
+            let view = get_view(dir.path()).unwrap();
+            plugin.join().unwrap();
+            view
+        };
+        let flown = view(
+            r#"{"ok":true,"x":1,"y":2,"z":3,"heading":0,"cam_x":10,"cam_y":20,"cam_z":30,"cam_pitch":-15,"cam_yaw":90}"#,
+        );
+        assert_eq!(
+            flown,
+            View {
+                x: 10.0,
+                y: 20.0,
+                z: 30.0,
+                pitch: -15.0,
+                yaw: 90.0
+            }
+        );
+        // On foot, or with a plugin that doesn't know about flying.
+        let stood = view(r#"{"ok":true,"x":1,"y":2,"z":3,"heading":0}"#);
+        assert_eq!((stood.x, stood.pitch, stood.yaw), (1.0, 0.0, 0.0));
     }
 
     #[test]

@@ -238,6 +238,11 @@ void writePositionResult(const std::string& path, float x, float y, float z, flo
     fprintf(f, "{\"ok\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f", x, y, z, heading);
     // A string: 64 bits don't survive being a JSON number.
     if (vehicle) fprintf(f, ",\"vehicle\":\"%llu\"", static_cast<unsigned long long>(vehicle));
+    // The camera being flown is where a stop goes, rather than the player it left.
+    if (fly::active()) {
+        const freecam::Pose& cam = freecam::g.now;
+        fprintf(f, ",\"cam_x\":%.3f,\"cam_y\":%.3f,\"cam_z\":%.3f,\"cam_pitch\":%.3f,\"cam_yaw\":%.3f", cam.at.x, cam.at.y, cam.at.z, cam.pitch, cam.yaw);
+    }
     fputs("}\n", f);
     fclose(f);
     remove(path.c_str());
@@ -528,6 +533,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         }
         writeSurveyResult(resultPath, z, top);
     } else if (action == "freecam_start") {
+        fly::leave();  // a preview: flying goes on after it
         if (freecam::active()) {
             writeResult(resultPath, false, "freecam already active -- freecam_stop first");
             return;
@@ -583,6 +589,7 @@ void uiMain() {
     for (;;) {
         hud::tick();
         drawToasts();  // over the menu
+        fly::tick(hud::m.view != hud::View::Closed);
         freecam::tick();
         // Keys the menu has, or a preview presses, aren't the person steering.
         const bool inputOurs = freecam::active() || hud::m.view != hud::View::Closed || hudlink::g_state.playing;

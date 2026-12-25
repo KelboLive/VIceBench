@@ -41,6 +41,8 @@ struct RECT {
 #define VK_END 0x23
 #define VK_HOME 0x24
 #define VK_LEFT 0x25
+#define VK_SHIFT 0x10
+#define VK_LSHIFT 0xA0
 #define VK_UP 0x26
 #define VK_RIGHT 0x27
 #define VK_DOWN 0x28

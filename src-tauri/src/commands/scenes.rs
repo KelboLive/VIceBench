@@ -574,7 +574,7 @@ pub(crate) fn start_freecam_scene_inner(app: &SharedApp) -> Result<AppState, Str
             ..Macro::default()
         });
         a.notify(
-            "Freecam flythrough started — walk or drive to a spot and add a camera waypoint.",
+            "Camera route started. In the game, fly to each view and add a stop there.",
             MessageKind::Info,
         );
         started = true;
@@ -593,9 +593,8 @@ pub(crate) fn start_freecam_scene_inner(app: &SharedApp) -> Result<AppState, Str
 /// round-trip — `toast_in_game` itself is fire-and-forget.
 pub(crate) fn freecam_start_toast(cam_waypoint_hotkey: Option<&str>) -> String {
     match cam_waypoint_hotkey {
-        Some(key) => format!("Freecam scene started — press {key} to add a waypoint"),
-        None => "Freecam scene started — no waypoint hotkey set, use + Add camera waypoint in the \
-                 app or set one in App settings"
+        Some(key) => format!("Fly to a view and press {key} to add a stop"),
+        None => "Fly to a view, then add a stop in the app. App settings can give that a key."
             .to_string(),
     }
 }
@@ -721,14 +720,10 @@ pub(crate) const MAX_LEG_MS: u64 = 30_000;
 /// backend agree on the step size without a second hardcoded copy.
 pub(crate) const LEG_NUDGE_STEP_MS: u64 = 250;
 
-/// Captures the player's current position as the next stop in a freecam
-/// flythrough (see [`start_freecam_scene`]). Same plugin round-trip as
-/// [`capture_position`], reused as-is — the only new thing is where the
-/// result goes and the camera-specific fields it adds: `pitch` defaults to
-/// level (`0.0`), since the player ped has no meaningful pitch of its own to
-/// capture it from, and `yaw` converts the player's heading from radians
-/// (this plugin's convention for everything ped/vehicle-related) to degrees
-/// (the camera natives' convention — see [`crate::input_macro::CamWaypoint::yaw`]).
+/// Puts down the next stop of a freecam flythrough (see
+/// [`start_freecam_scene`]): what the camera being flown shows, or without one
+/// where the player stands and faces, level (see
+/// [`crate::vicehook_plugin::get_view`]).
 pub(crate) fn add_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String> {
     let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
     let Some(dir) = dir else {
@@ -740,14 +735,14 @@ pub(crate) fn add_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String
         });
     };
     // Blocking plugin round-trip — no lock held, so telemetry keeps streaming.
-    let captured = crate::vicehook_plugin::get_position(&dir);
+    let captured = crate::vicehook_plugin::get_view(&dir);
     // Set inside the mutate closure below when a waypoint actually lands, then
     // sent as an in-game toast after the lock is released (a second blocking
     // plugin round-trip — see `show_toast`'s own doc comment on why it's
     // fire-and-forget and kept outside this command's success/failure path).
     let mut toast_text: Option<String> = None;
     let result = mutate(app, |a| match captured {
-        Ok((x, y, z, heading)) => {
+        Ok(view) => {
             let Some(pending) = &mut a.pending_macro else {
                 a.notify(
                     "Start a freecam flythrough before adding a camera waypoint.",
@@ -768,11 +763,11 @@ pub(crate) fn add_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String
             pending.cam_waypoints.push(crate::input_macro::CamWaypoint {
                 above_ground: None,
                 t_ms,
-                x,
-                y,
-                z,
-                pitch: 0.0,
-                yaw: heading.to_degrees(),
+                x: view.x,
+                y: view.y,
+                z: view.z,
+                pitch: view.pitch,
+                yaw: view.yaw,
                 leg_ms_override: None,
                 label: None,
             });

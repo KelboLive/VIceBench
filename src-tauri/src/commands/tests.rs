@@ -3966,15 +3966,14 @@ fn move_cam_waypoint_down_on_an_empty_list_is_a_no_op() {
 fn freecam_start_toast_names_the_configured_hotkey() {
     assert_eq!(
         freecam_start_toast(Some("F8")),
-        "Freecam scene started — press F8 to add a waypoint"
+        "Fly to a view and press F8 to add a stop"
     );
 }
 
 #[test]
 fn freecam_start_toast_warns_when_no_hotkey_is_set() {
     let toast = freecam_start_toast(None);
-    assert!(toast.contains("no waypoint hotkey set"));
-    assert!(toast.contains("+ Add camera waypoint"));
+    assert!(toast.contains("in the app"));
     assert!(toast.contains("App settings"));
 }
 

@@ -107,7 +107,7 @@ TEST(a_camera_route_keeps_its_timeline_with_the_menu_closed) {
     start("pending=route\nstops=6\nlegs=3000,4250,3000,5500,3000\n");
     app(200);
     CHECK(shown("Camera route, not saved") && shown("0:18.75") && shown("4.25 s") && shown("Add stop"));
-    CHECK(!world().blockedKeyboard);
+    CHECK(world().blockedKeyboard);  // the camera has the keys
     dump("timeline");
     press(kMenu);
     run(300);
@@ -118,7 +118,7 @@ TEST(a_camera_route_keeps_its_timeline_with_the_menu_closed) {
 TEST(a_route_with_no_stops_says_what_to_do) {
     start("pending=route\nstops=0\nlegs=\n");
     app(200);
-    CHECK(shown("Go to your first spot and press Home"));
+    CHECK(shown("Fly to your first view and press Home"));
 }
 
 TEST(previewing_a_recording_closes_the_menu_first) {
@@ -274,8 +274,94 @@ TEST(setup_says_how_to_change_what_it_spawns) {
     CHECK(shown("Stockade") && !shown("Tempesta"));
 }
 
-// ---- The mouse --------------------------------------------------------------
 #include "../hud_mouse.h"
+
+// ---- Flying to a route's stops ----------------------------------------------
+TEST(a_camera_route_flies_the_camera) {
+    world().player.heading = 0;  // north
+    start("pending=route\nstops=0\nlegs=\n");
+    app(200);
+    CHECK(world().player.frozen && mouse::g_looks);
+    const float y = world().cam.y;
+    press('W', 1000);
+    CHECK(world().cam.y > y + 8 && world().cam.y < y + 14);
+    app(500);
+    const float there = world().cam.y;
+    app(500);
+    CHECK(std::fabs(world().cam.y - there) < 0.05f);  // it stops
+    // Up, and looking down to the right.
+    const float z = world().cam.z;
+    press('E', 500);
+    CHECK(world().cam.z > z + 3);
+    mouse::g_nextLook = {500, 250, 0};
+    run(32);
+    CHECK(std::fabs(world().camRot.x + 20) < 0.1f && std::fabs(world().camRot.z + 40) < 0.1f);
+    // A stop is what the camera shows.
+    const std::string at = command(R"({"action":"get_position"})");
+    CHECK(has(at, "\"cam_pitch\":-20.0") && has(at, "\"cam_yaw\":-40.0"));
+    dump("flying");
+    // Saved: the player is back.
+    state("pending=none\n");
+    app(300);
+    CHECK(!world().player.frozen && !mouse::g_looks);
+    CHECK(!has(command(R"({"action":"get_position"})"), "cam_x"));
+}
+
+TEST(flying_starts_from_the_games_own_view) {
+    world().gameCamOn = true;
+    world().gameCam = {-10, 10, 1.4f, 0};  // looking back at the player
+    world().gameCamRot = {0, 0, 225, 0};
+    start();
+    run(500);
+    state("pending=route\nstops=0\nlegs=\n");
+    app(300);
+    CHECK(std::fabs(world().cam.x + 10) < 0.01f && std::fabs(world().cam.z - 1.4f) < 0.01f);
+}
+
+TEST(a_preview_takes_the_camera_and_flying_goes_on_after) {
+    start("pending=route\nstops=2\nlegs=3000\n");
+    app(200);
+    press('W', 500);
+    app(500);
+    const float y = world().cam.y;
+    CHECK(has(command(R"({"action":"freecam_start","x":900,"y":0,"z":10,"pitch":0,"yaw":0})"), "\"ok\":true"));
+    state("pending=route\nplaying=1\nstops=2\nlegs=3000\n");
+    app(300);
+    CHECK(world().cam.x == 900);
+    command(R"({"action":"freecam_stop"})");
+    CHECK(!world().player.frozen);
+    state("pending=route\nstops=2\nlegs=3000\n");
+    app(300);
+    CHECK(world().player.frozen && std::fabs(world().cam.y - y) < 0.1f);
+}
+
+TEST(the_menu_holds_the_camera_still_and_can_send_the_player_on_foot) {
+    start("pending=route\nstops=0\nlegs=\n");
+    app(200);
+    press(kMenu);
+    const float y = world().cam.y;
+    CHECK(mouse::g_isOpen && !mouse::g_looks);
+    CHECK(shown("Fly the camera"));
+    press(kDown, 200);
+    CHECK(world().cam.y == y);
+    press(kEnter);
+    CHECK(!world().player.frozen);
+    press(kMenu);
+    app(300);
+    CHECK(!world().player.frozen && shown("Go to your first view"));
+}
+
+TEST(f10_ends_flying_for_good) {
+    start("pending=route\nstops=0\nlegs=\n");
+    app(200);
+    world().keys[VK_F10] = true;
+    run(32);
+    world().keys[VK_F10] = false;
+    app(500);
+    CHECK(!world().player.frozen && !mouse::g_looks);
+}
+
+// ---- The mouse --------------------------------------------------------------
 
 static void point(float x, float y) {  // in the HUD's units: 1600 by 900 here
     mouse::g_next = {};
@@ -333,7 +419,7 @@ TEST(hovering_picks_a_row_and_stays_put) {
                 point(d.x * 1600 + 10, d.y * 900 + d.h * 630);
                 break;
             }
-        const std::string about = std::string(row) == "Orbit this spot" ? "Circle the camera" : std::string(row) == "Record a drive" ? "Record your driving" : "Go to each spot";
+        const std::string about = std::string(row) == "Orbit this spot" ? "Circle the camera" : std::string(row) == "Record a drive" ? "Record your driving" : "Fly to each view";
         CHECK(shown(about));
         run(200);
         CHECK(shown(about));  // the list moves as rows grow: still the same one

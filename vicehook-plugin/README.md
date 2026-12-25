@@ -116,7 +116,10 @@ that, or the separate `kerosene-addon/` reads it from Kerosene's spawner.
 
 `\` (changeable in App settings) opens VIceBench's own menu over the game:
 
-- **Record**: walkthroughs, drives, camera routes and orbits, each with
+- **Record**: a camera route is flown (`fly_camera.h`): WASD, the mouse, Q and E
+  for down and up, Shift, and the wheel for speed. F10 gives the player back.
+  `get_position` answers with the camera too meanwhile (`cam_x` to `cam_yaw`).
+  Not run in game yet. Also walkthroughs, drives, camera routes and orbits, each with
   preview, save as a scene and discard. A camera route's timeline stays on
   screen while it's being built.
 - **Travel**: go to any mapped place and land on the ground, be driven there,

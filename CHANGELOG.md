@@ -27,6 +27,9 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Changed
 
+- **A camera route is flown.** Building one lifts you out of the player: WASD fly, the mouse looks, Q and E go
+  down and up, Shift is faster and the wheel sets the speed. A stop is what's on your screen, tilt included; it
+  used to be where the player stood, always level. A switch in the menu goes back to walking or driving there.
 - **The mouse works in the in-game menu, in every layer.** The menu takes the mouse for itself while it's
   open, so the camera keeps still behind it. It used to ask the layer to let go of the mouse, which newer ones
   don't.
