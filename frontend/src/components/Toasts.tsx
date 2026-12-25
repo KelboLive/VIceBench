@@ -1,6 +1,7 @@
 import type { MessageKind } from '../lib/api';
 import { FOCUS_CARDS } from '../lib/focus';
 import { pluginToInstall } from '../lib/plugins';
+import { JUST_SAVED, useSharing } from '../sharing/context';
 import { useStore } from '../state';
 
 const KIND_CLASS: Record<MessageKind, string> = {
@@ -30,9 +31,12 @@ const KIND_CLASS: Record<MessageKind, string> = {
  */
 export function Toasts() {
   const { toasts, dismissToast, focusAppSettings, setTab } = useStore();
+  const { share } = useSharing();
   /** A message about a missing plugin always has the way to install it. */
   const actionOf = (t: (typeof toasts)[number]) => {
     if (t.action) return t.action;
+    const saved = JUST_SAVED.exec(t.text);
+    if (saved !== null) return { label: 'Share it', onClick: () => share(saved[1]) };
     const plugin = pluginToInstall(t.text);
     if (plugin === null && / under Tests\./.test(t.text)) return { label: 'Go there', onClick: () => setTab('ab') };
     return plugin === null ? null : { label: 'Install', onClick: () => focusAppSettings(FOCUS_CARDS.plugins, plugin) };

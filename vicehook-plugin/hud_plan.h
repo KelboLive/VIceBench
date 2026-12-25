@@ -300,8 +300,9 @@ inline void tryPlan() {
 inline void savePlan() {
     refreshPlan();
     if (const std::string why = planProblem(); !why.empty()) return say(why);
-    if (!g_plan.saved.empty()) return say("Already saved as " + g_plan.saved);
     if (g_plan.saving || !needsApp()) return;
+    // The same button once it's saved: the app copies it as a file.
+    if (!g_plan.saved.empty()) return hudlink::ask("share");
     g_plan.saving = true;
     g_plan.savedCount = g_state.planned;
     hudlink::ask("plan", planRequest());
@@ -592,7 +593,7 @@ inline void drawPlanMap(float x, float y, float w, float h) {
         hot(bx, bar + 14, 172, 54, std::move(act));
     };
     button(x + w - 390, "button-soft", "Try it now", "T", kWhite, problem.empty(), [] { tryPlan(); });
-    button(x + w - 208, "button", p.saving ? "Saving" : !p.saved.empty() ? "Saved" : "Save scene", "F", kInk, problem.empty() && p.saved.empty() && !p.saving, [] { savePlan(); });
+    button(x + w - 208, "button", p.saving ? "Saving" : !p.saved.empty() ? "Share it" : "Save scene", "F", kInk, problem.empty() && !p.saving, [] { savePlan(); });
 }
 
 inline void drawPlan() {

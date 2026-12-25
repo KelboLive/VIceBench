@@ -9,6 +9,13 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Added
 
+- **Sharing a scene is copy and paste.** **Share…** in a scene's menu copies it as a file: Ctrl+V puts it in Discord
+  or an email. It's offered right after saving a planned route too, in the app and in the in-game menu, and tells
+  you when a flight should be flown once first.
+- **Scenes open with a double-click.** They're `.vicescene` files now, which Windows opens in VIceBench. Dropping
+  them on the window works as well, several at once. The older `.vmacro.json` files still open.
+- **See a scene before you add it.** Where it goes on the map, how long it takes, the vehicle, driving and weather,
+  what it needs with a link to install it, and what it will be called. A route or flight can be tried first.
 - **Plan a route on the map, inside the game.** The in-game menu's Record tab opens with it: click where the
   route goes, drag a point to move it, click the line to add one in between, right click to take one away. Pick
   Drive, Walk or Fly and how, try it at once, and save it as a scene, all without leaving the game. It works
@@ -37,6 +44,7 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Fixed
 
+- **Camera stops can be dragged into another order on Windows.** The window kept every drag to itself.
 - **Adding a scene someone sent you never replaces one of yours.** With exactly the same name it did, without a
   word. It gets a number now ("Coast drive 2"), and adding the same file twice says you already have it.
 - **Weather changes show.** Right after asking for a new weather, the plugin told the game to stop updating it, so

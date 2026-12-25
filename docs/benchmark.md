@@ -196,13 +196,12 @@ A few things exist specifically to cut down on recording mistakes:
   (missed a teleport, drove off the road) right away instead of only
   discovering it was broken the first time someone tries to benchmark
   with it.
-- **Add scenes, One from a file** and **Share as a file** (in a scene's … menu) share a scene as a `.vmacro.json` file:
-  Import drops someone else's scene straight into your list, ready to
-  replay, no recording needed; **Export** (next to each saved scene) writes
-  your own scene's full macro — timed input events, scouted waypoints,
-  camera waypoints, metadata — to that same format, so exporting and then
-  re-importing into a fresh folder gives back an identical scene with a
-  matching fingerprint.
+- **Share…** (in a scene's … menu) copies a scene as a `.vicescene` file, to
+  paste into a chat, or saves it wherever you like. It carries the scene's
+  timed input events, scouted waypoints, camera waypoints, metadata and the
+  settings it was made with, so adding it gives back an identical scene with a
+  matching fingerprint. To add one, double-click it, drop it on the window, or
+  use **Add scenes, From files**. Older `.vmacro.json` files work too.
 
 **⚠️ A scene is only a fair comparison if everyone starts from the same
 place.** A macro that works from checkpoint A will drive off the road,

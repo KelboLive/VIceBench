@@ -1135,7 +1135,6 @@ fn install_route_pack_releases_the_lock_during_the_file_copy() {
 fn importing_never_replaces_a_scene_of_yours() {
     use crate::input_macro::{Macro, Waypoint};
     let dir = tempfile::tempdir().unwrap();
-    let incoming = tempfile::tempdir().unwrap();
     let app = hermetic_app();
     let scene = |name: &str, x: f32| Macro {
         name: name.to_string(),
@@ -1154,11 +1153,8 @@ fn importing_never_replaces_a_scene_of_yours() {
         a.config.scenes_dir = dir.path().to_path_buf();
         a.refresh_scenes();
     }
-    let import = |theirs: &Macro| {
-        let path = incoming.path().join("sent.vmacro.json");
-        std::fs::write(&path, serde_json::to_string(theirs).unwrap()).unwrap();
-        import_scene_inner(&app, &path).unwrap()
-    };
+    let import =
+        |theirs: &Macro| add_scene_inner(&app, &serde_json::to_string(theirs).unwrap()).unwrap();
     let names = |state: &AppState| {
         let mut names: Vec<_> = state.scenes.iter().map(|s| s.name.clone()).collect();
         names.sort();
@@ -1184,8 +1180,61 @@ fn importing_never_replaces_a_scene_of_yours() {
     );
 }
 
+/// What's shown before a scene somebody sent is added.
+#[test]
+fn a_shared_scene_can_be_looked_at_first() {
+    use crate::input_macro::{Macro, Waypoint};
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.scenes_dir = dir.path().to_path_buf();
+    let look = |text: &str| look_at_scene_inner(&app, text);
+
+    assert!(look("").is_err());
+    assert!(look("[1, 2]").is_err());
+    assert!(look(r#"{"name": " "}"#).is_err());
+
+    // A long recorded route keeps its ends.
+    let route = Macro {
+        name: "Coast drive".to_string(),
+        duration_ms: 120_000,
+        waypoints: (0..5000u16)
+            .map(|i| Waypoint {
+                t_ms: u64::from(i) * 24,
+                x: f32::from(i),
+                y: 0.0,
+                z: 0.0,
+                heading: 0.0,
+            })
+            .collect(),
+        ..Macro::default()
+    };
+    let text = serde_json::to_string(&route).unwrap();
+    // As some editors save it.
+    let seen = look(&format!("\u{feff}{text}")).unwrap();
+    assert_eq!(seen.kind, SharedKind::Drive);
+    assert!(seen.can_try && !seen.already);
+    assert_eq!(seen.added_as, "Coast drive");
+    assert!(seen.path.len() < 700, "{}", seen.path.len());
+    assert!((seen.path.last().unwrap().x - 4999.0).abs() < 0.1);
+    assert!((seen.duration_s - 120.0).abs() < 0.01);
+    // Looking at it adds nothing.
+    assert!(app.lock().unwrap().scenes.is_empty());
+
+    add_scene_inner(&app, &text).unwrap();
+    assert!(look(&text).unwrap().already);
+    let other = Macro {
+        duration_ms: 60_000,
+        ..route
+    };
+    let seen = look(&serde_json::to_string(&other).unwrap()).unwrap();
+    assert_eq!(
+        (seen.already, seen.added_as.as_str()),
+        (false, "Coast drive 2")
+    );
+}
+
 /// The export/import loop must actually close: a scene exported with
-/// [`export_scene_inner`] and imported back with [`import_scene_inner`]
+/// [`export_scene_inner`] and imported back with [`add_scene_inner`]
 /// (into a different scenes folder, as it would be for someone else
 /// entirely) has to land equivalent to the original — same timed events,
 /// same scouted/camera waypoints, same metadata — not just a file that
@@ -1300,7 +1349,8 @@ fn scene_export_import_round_trip_is_equivalent() {
         let mut guard = recipient.lock().unwrap();
         guard.config.scenes_dir = import_dir.path().to_path_buf();
     }
-    let state = import_scene_inner(&recipient, &exported_path).unwrap();
+    let exported = crate::scene_files::read(&exported_path).unwrap();
+    let state = add_scene_inner(&recipient, &exported.text).unwrap();
     let msg = state.message.expect("import must report a toast");
     assert_eq!(msg.kind, crate::app::MessageKind::Info);
     assert!(msg.text.contains("Downtown Chase"));

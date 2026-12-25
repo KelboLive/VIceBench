@@ -683,6 +683,20 @@ impl Bridge {
                 self.planned = (self.planned.0 + 1, name.clone());
                 scenes::toast_in_game(app, format!("Saved as {}", name.replace('"', "'")));
             }
+            // The route that was just saved, to be pasted into a chat.
+            Some("share") => {
+                let name = self.planned.1.clone();
+                scenes::copy_scene_file_inner(app, &name)?;
+                let needs_heights = crate::commands::lock_app(app)
+                    .scenes
+                    .iter()
+                    .any(|(_, m)| m.name == name && m.needs_heights());
+                also = Some(if needs_heights {
+                    "Copied. Paste it with Ctrl+V. Fly it once first, and whoever gets it waits less"
+                } else {
+                    "Copied. Paste it into Discord or an email with Ctrl+V"
+                });
+            }
             Some("arrived") => {
                 self.place = request.get("place").cloned().zip(at);
                 return Ok(false);

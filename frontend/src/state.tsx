@@ -51,6 +51,7 @@ import {
   type Telemetry,
 } from './lib/api';
 import { FOCUS_CARDS } from './lib/focus';
+import { JUST_SAVED } from './sharing/context';
 import { inWords, runBefore } from './lib/in-words';
 import { appendCapped, seedCapped, shouldClearBuffers } from './lib/runBuffer';
 import { sceneIdentitiesMatch } from './lib/verdict';
@@ -279,7 +280,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           toastTimers.current.delete(id);
         }, 200);
         handles.push(remove);
-      }, action ? 8000 : 3300); // Longer when there's something to press.
+      }, action || JUST_SAVED.test(text) ? 8000 : 3300); // Longer when there's something to press.
       handles.push(autoDismiss);
       toastTimers.current.set(id, handles);
     },

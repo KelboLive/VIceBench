@@ -644,6 +644,10 @@ TEST(a_drive_is_planned_and_saved_from_the_menu) {
     app(300);
     CHECK(shown("Vice Beach drive") && shown("Saved, "));
     dump("plan-saved");
+    // Then the same button is for giving it to somebody.
+    CHECK(clickOn("Share it", 0));
+    app(300);
+    CHECK(has(g_asked, "action=share\n"));
     // Another click makes it another route.
     put(1000, 560);
     CHECK(!shown("Saved, ") && shown("Save scene"));

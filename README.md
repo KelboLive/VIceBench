@@ -106,11 +106,10 @@ GPU, driver, settings) varies.
   produce a long, statistically useful run.
 - Every scene is checked with a fingerprint, so a scene shared by one contributor
   plays back identically for everyone else.
-- **Add scenes, One from a file** drops in a scene file someone shared (`.vmacro.json`) — it's
-  validated and ready to replay, no recording needed. **Share as a file…** (beside each
-  saved scene) is the mirror: it writes the scene's full macro, waypoints, and
-  camera waypoints to the same format, and re-importing an exported scene gives
-  back an identical one.
+- **Share…** (in a scene's … menu, or right after saving a route) copies a scene as a file, so you
+  can paste it into Discord or an email. Whoever gets it double-clicks the `.vicescene` file, or drops
+  it on the window, and sees where it goes on the map and what it needs before adding it. It's the
+  whole scene: adding it gives back an identical one.
 
 **In-game menu (with ViceBenchNatives)**
 - **\\** (changeable in App settings) opens VIceBench's own menu over the

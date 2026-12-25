@@ -16,6 +16,7 @@ import type {
   RunDetail,
   Runner,
   ScenePlan,
+  SharedScene,
   SceneRow,
   SceneState,
   Snapshot,
@@ -300,6 +301,51 @@ const listenersByEvent = new Map<string, ListenerEntry[]>();
 const callbacks = new Map<number, { fn: (event: unknown) => void; once: boolean }>();
 let callbackSeq = 0;
 let eventSeq = 0;
+
+/** The name in a scene file, or the backend's answer to one that isn't. */
+function sceneIn(text: unknown): string {
+  try {
+    const name = (JSON.parse(String(text)) as { name?: unknown } | null)?.name;
+    if (typeof name === 'string' && name.trim() !== '') return name.trim();
+  } catch {
+    // Said below.
+  }
+  throw new Error("This isn't a VIceBench scene, or it's damaged.");
+}
+
+/** What the backend says about a shared scene. The demo has no files, so
+ * every one goes the same way through town. */
+function sharedScene(name: string): SharedScene {
+  const mine = SCENES.find((s) => s.name === name);
+  const flight = /flight/i.test(name);
+  let addedAs = name;
+  for (let n = 2; SCENES.some((s) => s.name === addedAs); n++) addedAs = `${name} ${n}`;
+  return {
+    name,
+    added_as: addedAs,
+    already: mine?.content_hash === `shared-${name}`,
+    kind: flight ? 'Flight' : 'Drive',
+    path: [
+      { x: -661, y: 348 },
+      { x: -362, y: 1079 },
+      { x: 1237, y: 1448 },
+      { x: 1607, y: 352 },
+    ],
+    from_map: true,
+    smooth: flight,
+    duration_s: 265,
+    vehicle: flight ? null : 'Sultan',
+    style: 'Fast',
+    weather: 'am_rain',
+    has_settings: true,
+    needs_heights: flight,
+    vehicle_needs_kerosene: false,
+    requires_mods: [],
+    layer: RUNNER_INFO.auto,
+    can_try: true,
+    bytes: 14_200,
+  };
+}
 
 /** Register an event callback (the mock's `transformCallback`). */
 export function registerCallback(fn: (event: unknown) => void, once = false): number {
@@ -1679,33 +1725,58 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       notify(`Spawned "${name}".`, 'Info');
       return buildState();
     }
-    case 'import_scene_dialog':
-      // Demo: simulate importing a scene by adding a new one to the list.
-      // The real backend would pick a file and copy it into scenes/.
-      if (SCENES.length < 6) {
-        SCENES.push({
-          name: `Imported Scene ${SCENES.length + 1}`,
-          category: 'Imported',
-          requires_mods: [],
-          starting_checkpoint: 'Demo bookmark',
-          duration_s: 75,
-          event_count: 15,
-          recorded_at: '2026-12-15',
-          content_hash: 'a'.repeat(64),
-          scene_state: null,
-          creator_settings: null,
-          layer: RUNNER_INFO.auto,
-          reference: false,
-          waypoint_count: 0,
-          waypoints: [],
-          cam_waypoint_count: 0,
-          on_foot: false,
-          needs_heights: false,
-          vehicle_needs_kerosene: false,
-        });
-        notify('Imported scene "Imported Scene ' + SCENES.length + '".', 'Info');
+    case 'take_opened_scenes':
+      return [];
+    case 'pick_scene_files':
+      // The browser has no file dialog here: two that somebody sent.
+      return ['Downtown to Vice Beach drive', 'Skyline flight'].map((name) => ({
+        file: `${name}.vicescene`,
+        text: JSON.stringify({ name }),
+      }));
+    case 'look_at_scene':
+      return sharedScene(sceneIn(args.text));
+    case 'scene_details': {
+      const name = String(args.name);
+      if (!SCENES.some((s) => s.name === name)) throw new Error(`Scene "${name}" is no longer in your scenes folder.`);
+      return sharedScene(name);
+    }
+    case 'add_scene': {
+      const name = sceneIn(args.text);
+      const seen = sharedScene(name);
+      if (seen.already) {
+        notify(`You already have "${name}".`, 'Info');
+        return buildState();
       }
+      SCENES.unshift({
+        name: seen.added_as,
+        category: 'Driving',
+        requires_mods: [],
+        starting_checkpoint: '',
+        duration_s: seen.duration_s,
+        event_count: 0,
+        content_hash: `shared-${name}`,
+        scene_state: null,
+        creator_settings: null,
+        recorded_at: new Date().toISOString(),
+        layer: RUNNER_INFO.auto,
+        reference: false,
+        waypoint_count: seen.kind === 'Flight' ? 0 : seen.path.length,
+        waypoints: seen.kind === 'Flight' ? [] : seen.path.map((p) => ({ x: p.x, y: p.y, z: 0, heading_deg: 0 })),
+        cam_waypoint_count: seen.kind === 'Flight' ? seen.path.length : 0,
+        on_foot: false,
+        needs_heights: false,
+        vehicle_needs_kerosene: false,
+      });
+      if (demo.selectedScene !== null) demo.selectedScene += 1;
+      notify(`"${seen.added_as}" is in your scenes.`, 'Info');
       return buildState();
+    }
+    case 'try_scene':
+      notify(`Getting you to the start of "${sceneIn(args.text)}". Stop ends it.`, 'Info');
+      return buildState();
+    case 'copy_scene_file':
+      // No files on a browser's clipboard: only the answer is mirrored.
+      return null;
     // ── Deliberate inert passthroughs ──────────────────────────────────
     // These commands are NOT mirrored, but the demo answers them with the
     // current state on purpose — pinned by demo-parity.test.ts. They're

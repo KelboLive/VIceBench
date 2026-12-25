@@ -23,9 +23,13 @@ const TITLE: windows::core::PCWSTR = w!("VIceBench");
 /// How long one that's just closing gets, as when it's started again right away.
 const CLOSING: Duration = Duration::from_secs(3);
 
+/// With a scene to open, someone is looking at the screen.
+const OPENING: Duration = Duration::from_millis(300);
+
 /// Whether this is the only VIceBench. It stays that way until it exits.
-pub fn claim() -> bool {
-    claim_named(NAME, CLOSING)
+/// `opening` when it was started with a scene file.
+pub fn claim(opening: bool) -> bool {
+    claim_named(NAME, if opening { OPENING } else { CLOSING })
 }
 
 fn claim_named(name: &str, patience: Duration) -> bool {

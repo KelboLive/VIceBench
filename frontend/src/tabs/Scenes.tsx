@@ -33,6 +33,7 @@ import {
   type WeaponCatalogEntry,
 } from '../lib/api';
 import { useLive, useStore } from '../state';
+import { useSharing } from '../sharing/context';
 import { useCommandRunner } from '../lib/useCommandRunner';
 import { useConfirmDialog } from '../lib/useConfirmDialog';
 import type { DDOption } from '../components/Dropdown';
@@ -88,6 +89,7 @@ export function resolveRenamedScene(
 
 export function Scenes() {
   const { state, pushToast, focusAppSettings, setTab } = useStore();
+  const { open, share } = useSharing();
   // Only the recording/playing flags come from the live context.
   const { live } = useLive();
   // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
@@ -424,6 +426,13 @@ export function Scenes() {
       });
   };
 
+  const pickFiles = () => {
+    void api
+      .pickSceneFiles()
+      .then(open)
+      .catch(err => pushToast(err instanceof Error ? err.message : String(err), 'Error'));
+  };
+
   const openPlanner = (kind: Kind) => {
     setPlanning(kind);
     // Only for the names of places: the map works without them.
@@ -513,7 +522,7 @@ export function Scenes() {
           className="btn"
           disabled={busy}
           items={[
-            { label: 'One from a file…', onClick: () => void run(() => api.importSceneDialog()) },
+            { label: 'From files…', onClick: pickFiles },
             { label: 'The reference scenes', onClick: () => void run(() => api.installReferencePack()) },
             { label: 'Ready-made routes', onClick: () => void run(() => api.installRoutePack()) },
           ]}
@@ -752,9 +761,7 @@ export function Scenes() {
               onFly: () => {
                 void run(() => api.flyScene(scene.name));
               },
-              onExport: () => {
-                void run(() => api.exportSceneDialog(scene.name));
-              },
+              onShare: () => share(scene.name),
               onDelete: () => {
                 requestConfirm(`Delete scene "${scene.name}"? This cannot be undone.`, () =>
                   void run(() => api.deleteScene(i)),
@@ -795,7 +802,7 @@ export function Scenes() {
           • Mouse sensitivity and FOV match, or neither changed since the scene was recorded.
         </p>
         <p className="meta-fine m-0">
-          • Both use the same scene file — share the actual .vmacro.json rather than re-recording
+          • Both use the same scene — send it with Share… rather than re-recording
           &ldquo;the same route&rdquo; and assuming it plays out identically.
         </p>
       </Disclosure>

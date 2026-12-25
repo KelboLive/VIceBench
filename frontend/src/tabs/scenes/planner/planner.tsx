@@ -23,6 +23,7 @@ import type { LocationCatalogEntry, ScenePlan, VehicleCatalogEntry } from '../..
 import { Dropdown } from '../../../components/Dropdown';
 import { WEATHERS } from '../../../lib/weather';
 import { CatalogPickerModal, type CatalogPickerItem } from '../catalog-picker';
+import { DRIVE_STYLES, aboutLong } from '../helpers';
 import {
   MAP_HEIGHT,
   MAP_WIDTH,
@@ -103,11 +104,6 @@ const DRIVE_SPEEDS = [
   { value: '22.2', label: 'Normal, 80 km/h' },
   { value: '33.3', label: 'Fast, 120 km/h' },
   { value: '50', label: 'Flat out, 180 km/h' },
-];
-const STYLES = [
-  { value: 'Calm', label: 'Calm, obeys the lights' },
-  { value: 'Fast', label: 'Fast, around traffic' },
-  { value: 'Getaway', label: 'Getaway, no rules' },
 ];
 const WALK_SPEEDS = [
   { value: '1.5', label: 'Walk' },
@@ -204,11 +200,6 @@ function fitted(line: Spot[], width: number, height: number): View {
     (height - 190) / Math.max(60, bottom - top),
   );
   return { x: (left + right) / 2, y: (top + bottom) / 2, zoom: clamp(zoom, MIN_ZOOM, MAX_ZOOM) };
-}
-
-function duration(seconds: number): string {
-  if (seconds < 90) return `about ${Math.max(1, Math.round(seconds))} seconds`;
-  return `about ${Math.round(seconds / 60)} minutes`;
 }
 
 export function Planner(props: {
@@ -588,7 +579,7 @@ export function Planner(props: {
         </div>
         <div className="rp-length">
           <b>{points.length > 1 ? `${(metres / 1000).toFixed(1)} km` : 'No route yet'}</b>
-          {points.length > 1 && <span>{duration(metres / speed)}</span>}
+          {points.length > 1 && <span>{aboutLong(metres / speed)}</span>}
         </div>
 
         <ol className="rp-points">
@@ -653,7 +644,7 @@ export function Planner(props: {
           )}
           {kind === 'Drive' && choice('Speed', draft.driveSpeed, DRIVE_SPEEDS, v => change({ driveSpeed: v }))}
           {kind === 'Drive' &&
-            choice('Driving', draft.style, STYLES, v => change({ style: v as Draft['style'] }))}
+            choice('Driving', draft.style, DRIVE_STYLES, v => change({ style: v as Draft['style'] }))}
           {kind === 'Walk' && choice('Pace', draft.walkSpeed, WALK_SPEEDS, v => change({ walkSpeed: v }))}
           {kind === 'Fly' && choice('Height', draft.height, HEIGHTS, v => change({ height: v }))}
           {kind === 'Fly' && choice('Speed', draft.flySpeed, FLY_SPEEDS, v => change({ flySpeed: v }))}

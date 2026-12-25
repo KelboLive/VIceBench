@@ -35,6 +35,19 @@ export function wantedLevelStars(level: number): string {
   return '★'.repeat(filled) + '☆'.repeat(MAX_WANTED_STARS - filled);
 }
 
+/** Roughly, for something that hasn't been measured. */
+export function aboutLong(seconds: number): string {
+  if (seconds < 90) return `about ${Math.max(1, Math.round(seconds))} seconds`;
+  return `about ${Math.round(seconds / 60)} minutes`;
+}
+
+/** The ways the game can drive a route. */
+export const DRIVE_STYLES = [
+  { value: 'Calm', label: 'Calm, obeys the lights' },
+  { value: 'Fast', label: 'Fast, around traffic' },
+  { value: 'Getaway', label: 'Getaway, no rules' },
+];
+
 /** What a benchmark of this scene does, and how long that takes. */
 export function sceneLine(
   scene: Pick<SceneRow, 'event_count' | 'cam_waypoint_count' | 'waypoint_count' | 'on_foot' | 'duration_s'>,

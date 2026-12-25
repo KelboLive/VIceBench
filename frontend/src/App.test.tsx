@@ -21,6 +21,7 @@ const { apiMock, listenMock, onboardingThrows } = vi.hoisted(() => ({
     presentmonStatus: vi.fn(),
     checkContracts: vi.fn(),
     listAdapters: vi.fn(),
+    takeOpenedScenes: vi.fn(),
   },
   listenMock: vi.fn(),
   // Flipped by the error-boundary test below; false renders exactly what the
@@ -61,6 +62,7 @@ async function flush() {
 beforeEach(() => {
   for (const fn of Object.values(apiMock)) fn.mockReset();
   apiMock.getState.mockResolvedValue(makeAppState());
+  apiMock.takeOpenedScenes.mockResolvedValue([]);
   apiMock.pluginStatus.mockResolvedValue({
     game_dir: null,
     game_dir_source: null,

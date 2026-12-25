@@ -15,6 +15,7 @@ import { FOCUS_CARDS, layerRow } from './lib/focus';
 import { SetupHint } from './components/SetupHint';
 import { UpdateNotice } from './components/UpdateNotice';
 import { Toasts } from './components/Toasts';
+import { SharingProvider } from './sharing/Sharing';
 import { fmtClock } from './lib/format';
 import { Dashboard } from './tabs/Dashboard';
 import { Scenes } from './tabs/Scenes';
@@ -285,7 +286,9 @@ function Shell() {
 export default function App() {
   return (
     <StoreProvider>
-      <Shell />
+      <SharingProvider>
+        <Shell />
+      </SharingProvider>
     </StoreProvider>
   );
 }

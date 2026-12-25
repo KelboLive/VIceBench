@@ -6,8 +6,11 @@ use crate::plugin_install::{KEROSENE, VICEBENCH_PLUGIN, needs_plugin};
 use crate::{
     app::MessageKind,
     input_macro::{
-        CompileOptions, CreatorSettings, DriveOptions, FlyOptions, Macro, SceneState, compile,
+        CompileOptions, CreatorSettings, DriveOptions, DriveStyle, FlyOptions, Macro, SceneState,
+        compile,
     },
+    scene_files::OpenedScene,
+    scene_plan::PlanPoint,
 };
 
 /// Best-effort in-game confirmation for any scene-creation step below — every
@@ -1568,6 +1571,10 @@ pub(crate) fn try_plan_inner(
 ) -> Result<AppState, String> {
     let scene =
         crate::scene_plan::build(&plan).map_err(|e| format!("This can't be tried: {e:#}."))?;
+    try_scene_inner(app, scene)
+}
+
+fn try_scene_inner(app: &SharedApp, scene: Macro) -> Result<AppState, String> {
     mutate(app, |a| {
         if busy(a) {
             return;
@@ -2255,10 +2262,6 @@ pub fn spawn_vehicle_by_name(app: State<'_, SharedApp>, name: String) -> Result<
 
 // ── Scene dialogs (combined: pick + act + notify) ───────────────────────
 
-/// The act half of `import_scene_dialog` (pick + act + notify), split out so
-/// the import path is testable without a Tauri runtime: load the picked file,
-/// refuse a nameless scene or one whose sanitized name collides with an
-/// existing scene's file, then save it into the scenes folder.
 /// Whether two scenes are one and the same, whoever has them.
 fn same_scene(a: &Macro, b: &Macro) -> bool {
     let plain = |scene: &Macro| {
@@ -2289,95 +2292,276 @@ fn unused_name(a: &App, name: &str) -> Option<String> {
         .find(|name| !taken(name))
 }
 
-pub(crate) fn import_scene_inner(
-    app: &SharedApp,
-    path: &std::path::Path,
-) -> Result<AppState, String> {
-    mutate(app, |a| {
-        match Macro::load(path) {
-            Ok(mut scene) => {
-                // Whoever made it had their own settings: runs borrow those.
-                scene.imported = true;
-                // An empty/whitespace name would save as the hidden
-                // ".vmacro.json" (sanitize_filename of "" is "") and show up
-                // as a nameless ghost in the list — reject it like
-                // `rename_scene` rejects an empty new name.
-                if scene.name.trim().is_empty() {
-                    a.notify(
-                        "That scene file has no name — it can't be imported.",
-                        MessageKind::Error,
-                    );
-                    return;
-                }
-                let theirs = scene.name.trim().to_string();
-                // The same file twice is one scene.
-                if a.scenes
-                    .iter()
-                    .any(|(_, mine)| mine.name == scene.name && same_scene(mine, &scene))
-                {
-                    a.notify(format!("You already have \"{theirs}\"."), MessageKind::Info);
-                    return;
-                }
-                // Never over one already here: scenes name
-                // themselves, so two people's can easily be called the same.
-                let Some(name) = unused_name(a, &theirs) else {
-                    a.notify(
-                        format!("There are too many scenes called \"{theirs}\" already."),
-                        MessageKind::Error,
-                    );
-                    return;
-                };
-                scene.name.clone_from(&name);
-                if let Err(e) = scene.save(&a.config.scenes_dir_abs()) {
-                    a.notify(
-                        format!("Couldn't import the scene: {e:#}"),
-                        MessageKind::Error,
-                    );
-                    return;
-                }
-                // Selection-preserving refresh: the imported scene sorts to the
-                // top (newest first), so a plain refresh would shift every
-                // existing index down and leave `selected_scene` on a different
-                // scene.
-                a.refresh_scenes_preserving_selection();
-                a.notify(
-                    if name == theirs {
-                        format!("\"{name}\" is in your scenes.")
-                    } else {
-                        format!(
-                            "You already have a scene called \"{theirs}\", so this one is \"{name}\"."
-                        )
-                    },
-                    MessageKind::Info,
-                );
-            }
-            Err(e) => a.notify(
-                format!("Couldn't read the scene file: {e:#}"),
-                MessageKind::Error,
-            ),
+/// What a scene in a file is, before it's one of yours.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub enum SharedKind {
+    /// Somebody's own keys and mouse.
+    Recording,
+    Drive,
+    Walk,
+    Flight,
+}
+
+/// All there is to show about a scene that's sent or has been sent.
+#[derive(Clone, Debug, Serialize)]
+pub struct SharedScene {
+    pub name: String,
+    /// What it would be called here, when there's another with its name.
+    pub added_as: String,
+    /// This very scene is here already.
+    pub already: bool,
+    pub kind: SharedKind,
+    /// Its way over the map, in the game's coordinates.
+    pub path: Vec<PlanPoint>,
+    /// Planned on the map: between two places of `path` it follows the roads.
+    pub from_map: bool,
+    /// Flown like a drone, through every stop without a corner.
+    pub smooth: bool,
+    pub duration_s: f64,
+    /// By the name the game has for it.
+    pub vehicle: Option<String>,
+    pub style: DriveStyle,
+    /// A weather id, or empty.
+    pub weather: String,
+    /// It carries its maker's game settings, for runs to use.
+    pub has_settings: bool,
+    /// A flight nobody has flown yet.
+    pub needs_heights: bool,
+    pub vehicle_needs_kerosene: bool,
+    pub requires_mods: Vec<String>,
+    /// The layer it was made on.
+    pub layer: Option<LayerId>,
+    /// It can be run once without being added. A recording can't: it needs
+    /// its start set up.
+    pub can_try: bool,
+    pub bytes: usize,
+}
+
+/// Enough for a line on a small map.
+const MOST_POINTS: usize = 600;
+
+fn shared_scene(a: &App, scene: &Macro, bytes: usize) -> SharedScene {
+    let kind = if !scene.cam_waypoints.is_empty() {
+        SharedKind::Flight
+    } else if !scene.events.is_empty() || scene.waypoints.is_empty() {
+        SharedKind::Recording
+    } else if scene.on_foot {
+        SharedKind::Walk
+    } else {
+        SharedKind::Drive
+    };
+    let all: Vec<PlanPoint> = if kind == SharedKind::Flight {
+        scene
+            .cam_waypoints
+            .iter()
+            .map(|w| PlanPoint { x: w.x, y: w.y })
+            .collect()
+    } else {
+        scene
+            .waypoints
+            .iter()
+            .map(|w| PlanPoint { x: w.x, y: w.y })
+            .collect()
+    };
+    let every = all.len().div_ceil(MOST_POINTS).max(1);
+    let mut path: Vec<PlanPoint> = all.iter().copied().step_by(every).collect();
+    if let (Some(last), Some(end)) = (path.last().copied(), all.last().copied())
+        && last != end
+    {
+        path.push(end);
+    }
+    let state = scene.scene_state.as_ref();
+    if path.is_empty()
+        && let Some(s) = state
+    {
+        path.push(PlanPoint { x: s.x, y: s.y });
+    }
+    let vehicle = state.and_then(|s| {
+        let row = crate::vehicle_catalog::all().iter().find(|v| {
+            s.vehicle_model_key == Some(v.model_key)
+                || (s.vehicle_model_key.is_none() && s.vehicle_name.as_deref() == Some(&v.name))
+        });
+        match row {
+            Some(v) => Some(v.title.clone().unwrap_or_else(|| v.name.clone())),
+            None => s.vehicle_name.clone(),
         }
+    });
+    let name = scene.name.trim().to_string();
+    SharedScene {
+        already: a
+            .scenes
+            .iter()
+            .any(|(_, mine)| mine.name == scene.name && same_scene(mine, scene)),
+        added_as: unused_name(a, &name).unwrap_or_else(|| name.clone()),
+        name,
+        can_try: kind != SharedKind::Recording,
+        kind,
+        path,
+        from_map: state.is_some_and(|s| s.from_map),
+        smooth: scene.cam_smooth,
+        duration_s: scene.length_ms() as f64 / 1000.0,
+        vehicle,
+        style: scene.drive_style,
+        weather: state.map(|s| s.weather.clone()).unwrap_or_default(),
+        has_settings: scene.creator_settings.is_some(),
+        needs_heights: scene.needs_heights(),
+        vehicle_needs_kerosene: state.is_some_and(|s| {
+            crate::checkpoint::vehicle_needs_kerosene(s, a.config.kerosene_addon_dir.as_deref())
+        }),
+        requires_mods: scene.requires_mods.clone(),
+        layer: scene.layer(),
+        bytes,
+    }
+}
+
+fn parse_scene(text: &str) -> Result<Macro, String> {
+    let scene: Macro = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|_| "This isn't a VIceBench scene, or it's damaged.".to_string())?;
+    // It would save as a nameless ghost in the list.
+    if scene.name.trim().is_empty() {
+        return Err("This scene has no name, so it can't be used.".to_string());
+    }
+    Ok(scene)
+}
+
+pub(crate) fn look_at_scene_inner(app: &SharedApp, text: &str) -> Result<SharedScene, String> {
+    let scene = parse_scene(text)?;
+    extract(app, |a| shared_scene(a, &scene, text.len()))
+}
+
+/// What's in a scene file somebody sent.
+#[tauri::command(async)]
+pub fn look_at_scene(app: State<'_, SharedApp>, text: String) -> Result<SharedScene, String> {
+    look_at_scene_inner(&app, &text)
+}
+
+fn scene_text(app: &SharedApp, name: &str) -> Result<(Macro, String), String> {
+    let scene = extract(app, |a| {
+        a.scenes
+            .iter()
+            .find(|(_, m)| m.name == name)
+            .map(|(_, m)| m.clone())
+    })?
+    .ok_or_else(|| format!("Scene \"{name}\" is no longer in your scenes folder."))?;
+    let text = serde_json::to_string_pretty(&scene).map_err(|e| e.to_string())?;
+    Ok((scene, text))
+}
+
+/// The same about one of yours, for sharing it.
+#[tauri::command(async)]
+pub fn scene_details(app: State<'_, SharedApp>, name: String) -> Result<SharedScene, String> {
+    let (scene, text) = scene_text(&app, &name)?;
+    extract(&app, |a| shared_scene(a, &scene, text.len()))
+}
+
+/// Puts a scene somebody sent among yours.
+pub(crate) fn add_scene_inner(app: &SharedApp, text: &str) -> Result<AppState, String> {
+    let mut scene = parse_scene(text)?;
+    // Whoever made it had their own settings: runs borrow those.
+    scene.imported = true;
+    mutate(app, |a| {
+        let theirs = scene.name.trim().to_string();
+        // The same file twice is one scene.
+        if a.scenes
+            .iter()
+            .any(|(_, mine)| mine.name == scene.name && same_scene(mine, &scene))
+        {
+            a.notify(format!("You already have \"{theirs}\"."), MessageKind::Info);
+            return;
+        }
+        // Never over one already here: scenes name
+        // themselves, so two people's can easily be called the same.
+        let Some(name) = unused_name(a, &theirs) else {
+            a.notify(
+                format!("There are too many scenes called \"{theirs}\" already."),
+                MessageKind::Error,
+            );
+            return;
+        };
+        scene.name.clone_from(&name);
+        if let Err(e) = scene.save(&a.config.scenes_dir_abs()) {
+            a.notify(
+                format!("Couldn't import the scene: {e:#}"),
+                MessageKind::Error,
+            );
+            return;
+        }
+        // Selection-preserving refresh: the imported scene sorts to the
+        // top (newest first), so a plain refresh would shift every
+        // existing index down and leave `selected_scene` on a different
+        // scene.
+        a.refresh_scenes_preserving_selection();
+        a.notify(
+            if name == theirs {
+                format!("\"{name}\" is in your scenes.")
+            } else {
+                format!("You already have a scene called \"{theirs}\", so this one is \"{name}\".")
+            },
+            MessageKind::Info,
+        );
     })
 }
 
+#[tauri::command(async)]
+pub fn add_scene(app: State<'_, SharedApp>, text: String) -> Result<AppState, String> {
+    add_scene_inner(&app, &text)
+}
+
+/// Runs one once without adding it.
+#[tauri::command(async)]
+pub fn try_scene(app: State<'_, SharedApp>, text: String) -> Result<AppState, String> {
+    let scene = parse_scene(&text)?;
+    try_scene_inner(&app, scene)
+}
+
+/// Files that were double-clicked, once each.
 #[tauri::command]
-pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
-    let state = app.state::<SharedApp>().inner().clone();
-    let picked = pick_file(app).await?;
-    let Some(path) = picked else {
-        let guard = crate::commands::lock_app(&state);
-        return Ok(snapshot(&guard));
-    };
-    import_scene_inner(&state, std::path::Path::new(&path))
+pub fn take_opened_scenes() -> Result<Vec<OpenedScene>, String> {
+    Ok(crate::scene_files::take())
+}
+
+/// Asks for scene files, as many as you like. None when nothing was picked.
+#[tauri::command]
+pub async fn pick_scene_files(app: AppHandle) -> Result<Vec<OpenedScene>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title("Add scenes from files")
+        .add_filter("Scenes", &[crate::scene_files::ENDING, "json"])
+        .pick_files(move |paths| {
+            let _ = tx.send(paths.unwrap_or_default());
+        });
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    picked
+        .into_iter()
+        .filter_map(|p| p.into_path().ok())
+        .map(|path| crate::scene_files::read(&path).map_err(|e| format!("{e:#}")))
+        .collect()
+}
+
+/// Copies a scene as a file, to be pasted into a chat or a folder.
+pub(crate) fn copy_scene_file_inner(app: &SharedApp, name: &str) -> Result<(), String> {
+    let (_, text) = scene_text(app, name)?;
+    let path = crate::scene_files::write_copy(name, &text).map_err(|e| format!("{e:#}"))?;
+    crate::scene_files::copy_file(&path).map_err(|e| format!("Couldn't copy the scene: {e:#}"))
+}
+
+#[tauri::command(async)]
+pub fn copy_scene_file(app: State<'_, SharedApp>, name: String) -> Result<(), String> {
+    copy_scene_file_inner(&app, &name)
 }
 
 /// The act half of `export_scene_dialog` (resolve + act + notify), split out
 /// so the export path is testable without a Tauri runtime — the mirror of
-/// [`import_scene_inner`]. Resolves the scene by its stable name identity
+/// [`add_scene_inner`]. Resolves the scene by its stable name identity
 /// (same reasoning as `drive_scene_inner`/`fly_scene_inner`: the list may
 /// have re-sorted since the frontend's snapshot), then writes the scene's
 /// `Macro` — the SAME struct `Macro::save` serializes, full macro/waypoint/
 /// camera-waypoint data included, not just metadata — to the caller-picked
-/// path in exactly the format `import_scene_inner` reads back (round-tripped
+/// path in exactly the format `add_scene_inner` reads back (round-tripped
 /// in `scene_export_import_round_trip_is_equivalent` below).
 pub(crate) fn export_scene_inner(
     app: &SharedApp,
@@ -2415,23 +2599,18 @@ pub(crate) fn export_scene_inner(
             return;
         }
         a.notify(
-            format!("Exported scene \"{scene_name}\"."),
+            format!("\"{scene_name}\" is saved as a file."),
             MessageKind::Info,
         );
     })
 }
 
-/// The "Export" button next to a saved scene — the mirror of
-/// [`import_scene_dialog`]: picks a save-file path (pre-filled with the
-/// scene's own sanitized file name, same as `Macro::save` would use), then
-/// writes the scene there via [`export_scene_inner`].
+/// "Save it somewhere…": picks a save-file path (pre-filled with the scene's
+/// own name), then writes the scene there via [`export_scene_inner`].
 #[tauri::command]
 pub async fn export_scene_dialog(app: AppHandle, scene_name: String) -> Result<AppState, String> {
     let state = app.state::<SharedApp>().inner().clone();
-    let default_name = format!(
-        "{}.vmacro.json",
-        crate::input_macro::sanitize_filename(&scene_name)
-    );
+    let default_name = crate::scene_files::file_name(&scene_name);
     let picked = crate::commands::pick_save_file_named_inner(app, default_name).await?;
     let Some(file) = picked else {
         let guard = crate::commands::lock_app(&state);

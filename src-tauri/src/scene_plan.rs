@@ -10,7 +10,7 @@
 use std::f32::consts::{PI, TAU};
 
 use anyhow::{Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::input_macro::{CamTarget, CamWaypoint, DriveStyle, Macro, SceneState, Waypoint};
 
@@ -36,7 +36,7 @@ pub enum PlanLook {
 }
 
 /// A point of the line, in the game's own coordinates.
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 pub struct PlanPoint {
     pub x: f32,
     pub y: f32,

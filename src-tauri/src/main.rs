@@ -24,10 +24,16 @@ fn main() {
 
     // Before anything reads or repairs a file: a second copy would undo what the
     // first one is in the middle of.
-    if !vicebench::only_one::claim() {
+    let files = vicebench::scene_files::asked_for(std::env::args_os().skip(1));
+    if !vicebench::only_one::claim(!files.is_empty()) {
+        if !files.is_empty() {
+            vicebench::scene_files::hand_over(&files);
+        }
         vicebench::only_one::show_the_other();
         return;
     }
+
+    vicebench::scene_files::open(&files);
 
     // The runtime layer registry must exist before `App::new()` loads the
     // config: a persisted config naming a runtime-registered layer has to
@@ -91,7 +97,13 @@ fn main() {
             commands::spawn_vehicle_by_name,
             commands::install_reference_pack,
             commands::install_route_pack,
-            commands::import_scene_dialog,
+            commands::look_at_scene,
+            commands::scene_details,
+            commands::add_scene,
+            commands::try_scene,
+            commands::take_opened_scenes,
+            commands::pick_scene_files,
+            commands::copy_scene_file,
             commands::export_scene_dialog,
             commands::request_start_benchmark,
             commands::confirm_checkpoint,
@@ -155,6 +167,7 @@ fn main() {
         ])
         .setup(move |app| {
             telemetry::spawn(app.handle().clone(), state.clone());
+            vicebench::scene_files::spawn(app.handle().clone());
             vicebench::hud_bridge::spawn(app.handle().clone(), state.clone());
             // Background freshness pass: re-checks every layer's upstream
             // registry on an interval and toasts when the active runner's
