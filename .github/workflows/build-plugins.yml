@@ -18,13 +18,14 @@ name: Build companion plugins
 # change back, so the next release's app build carries matching pins and the
 # release-time hard-fail below stays a backstop rather than the normal path.
 # The commit-back push authenticates with the PLUGIN_PIN_PAT secret — a
-# CLASSIC PAT (repo scope) for an account that bypasses the require-build-check
-# ruleset on main (github-actions[bot] cannot be a bypass actor; GitHub does
-# not allow it, the Actions identity is not branch-specific). A fine-grained
-# PAT will NOT work: it presents a synthetic token identity GitHub does not
-# match against the ruleset's bypass actor, so it is rejected (GH013) even
-# though valid. Without the secret the push is rejected (GH013) and the step
-# warns; the release-time backstop still catches the drift.
+# PAT for an account that bypasses the require-build-check ruleset on main
+# (github-actions[bot] cannot be a bypass actor; GitHub does not allow it,
+# the Actions identity is not branch-specific). The push clears the
+# built-in GITHUB_TOKEN credential checkout leaves in the local git config
+# first, so the PAT is the only credential sent (otherwise git merges the
+# two and the stored one wins, and the ruleset rejects it). Without the
+# secret the push is rejected (GH013) and the step warns; the release-time
+# backstop still catches the drift.
 # It runs on push-to-main and on a build-only dispatch from main (empty
 # release_tag — a manual "sync now" lever for drift a source change didn't
 # cause); release-attach dispatch and release runs never sync, so they verify
@@ -204,31 +205,26 @@ jobs:
           # allow it — the Actions identity is not branch-specific). So the
           # push must authenticate as an account that IS a bypass actor (the
           # repo owner). The PLUGIN_PIN_PAT secret holds a token for that
-          # account. IMPORTANT: it must be a CLASSIC PAT (or a GitHub App
-          # installation token) — a fine-grained PAT presents a synthetic
-          # token identity that GitHub does NOT match against the ruleset's
-          # bypass actor, so a fine-grained PAT is rejected with GH013 even
-          # though the token is valid and owned by the bypass actor. The
-          # token is read from the step env (masked in logs) and passed as an
-          # http.extraheader, so it never appears in a URL or the echoed
-          # command. Without the secret, fall back to GITHUB_TOKEN, which the
-          # ruleset rejects (GH013): the failure stays loud and the
-          # release-time checksum backstop still catches the drift.
+          # account (fine-grained or classic both work — what matters is that
+          # the push actually uses it). The token is read from the step env
+          # (masked in logs) and passed as an http.extraheader, so it never
+          # appears in a URL or the echoed command.
+          #
+          # The first -c clears any http.https://github.com/.extraheader left
+          # in the local config (actions/checkout stores the built-in
+          # GITHUB_TOKEN credential there). Without the clear, git merges the
+          # two extraheader values and sends BOTH Authorization headers — the
+          # stored GITHUB_TOKEN one wins, the ruleset rejects it (GH013), and
+          # the PAT is silently ignored. Clearing first guarantees the PAT is
+          # the only credential sent. Without the secret, fall back to
+          # GITHUB_TOKEN, which the ruleset rejects (GH013): the failure stays
+          # loud and the release-time checksum backstop still catches drift.
           $pat = $env:PLUGIN_PIN_PAT
           if ($pat) {
-            # TEMP DIAGNOSTIC: print the token type and the identity it authenticates as
-            $prefix = $pat.Substring(0, [Math]::Min(4, $pat.Length))
-            Write-Host "DIAG token prefix: $prefix (length $($pat.Length))"
-            try {
-              $r = Invoke-RestMethod -Uri 'https://api.github.com/user' -Headers @{ Authorization = "Bearer $pat"; Accept = 'application/vnd.github+json' } -ErrorAction Stop
-              Write-Host "DIAG /user login: $($r.login) (id $($r.id), type $($r.type))"
-            } catch {
-              Write-Host "DIAG /user call failed: $($_.Exception.Message)"
-            }
             $pair = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$pat"))
-            git -c "http.extraheader=AUTHORIZATION: basic $pair" push origin HEAD:refs/heads/main
+            git -c "http.https://github.com/.extraheader=" -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $pair" push origin HEAD:refs/heads/main
           } else {
-            Write-Host '::warning::PLUGIN_PIN_PAT is not set — pushing with GITHUB_TOKEN, which the require-build-check ruleset rejects (GH013). Add a CLASSIC PAT secret (repo scope) for the bypass actor (the repo owner) to restore auto-sync; a fine-grained PAT will NOT bypass the ruleset.'
+            Write-Host '::warning::PLUGIN_PIN_PAT is not set — pushing with GITHUB_TOKEN, which the require-build-check ruleset rejects (GH013). Add a PAT secret (Contents: read/write, this repo only) for a bypass actor to restore auto-sync.'
             git push origin HEAD:refs/heads/main
           }
 
