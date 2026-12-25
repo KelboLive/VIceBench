@@ -37,6 +37,8 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Fixed
 
+- **Adding a scene someone sent you never replaces one of yours.** With exactly the same name it did, without a
+  word. It gets a number now ("Coast drive 2"), and adding the same file twice says you already have it.
 - **VIceBench always finds its plugin in the game.** It asks Windows which copy the running game has loaded,
   and talks to that one, whatever folder is set. The in-game menu could open and spawn vehicles while nothing
   that needs VIceBench worked, because the two were looking in different folders.

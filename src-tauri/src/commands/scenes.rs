@@ -2259,6 +2259,36 @@ pub fn spawn_vehicle_by_name(app: State<'_, SharedApp>, name: String) -> Result<
 /// the import path is testable without a Tauri runtime: load the picked file,
 /// refuse a nameless scene or one whose sanitized name collides with an
 /// existing scene's file, then save it into the scenes folder.
+/// Whether two scenes are one and the same, whoever has them.
+fn same_scene(a: &Macro, b: &Macro) -> bool {
+    let plain = |scene: &Macro| {
+        let mut scene = scene.clone();
+        scene.imported = false;
+        serde_json::to_value(scene).ok()
+    };
+    plain(a).is_some_and(|a| Some(a) == plain(b))
+}
+
+/// `name`, or with a number after it when that one's taken: "Coast drive 2".
+fn unused_name(a: &App, name: &str) -> Option<String> {
+    let dir = a.config.scenes_dir_abs();
+    let taken = |name: &str| {
+        // By file too: two names can end up as the same one.
+        a.scenes
+            .iter()
+            .any(|(_, m)| m.name.eq_ignore_ascii_case(name))
+            || dir
+                .join(format!(
+                    "{}.vmacro.json",
+                    crate::input_macro::sanitize_filename(name)
+                ))
+                .exists()
+    };
+    std::iter::once(name.to_string())
+        .chain((2..1000).map(|n| format!("{name} {n}")))
+        .find(|name| !taken(name))
+}
+
 pub(crate) fn import_scene_inner(
     app: &SharedApp,
     path: &std::path::Path,
@@ -2279,14 +2309,25 @@ pub(crate) fn import_scene_inner(
                     );
                     return;
                 }
-                let name = scene.name.clone();
-                // Same collision guard as save: an imported scene whose name
-                // sanitizes to an existing scene's file must not silently
-                // replace that scene.
-                if let Some(collision) = scene_name_collision(a, &name) {
-                    a.notify(collision, MessageKind::Error);
+                let theirs = scene.name.trim().to_string();
+                // The same file twice is one scene.
+                if a.scenes
+                    .iter()
+                    .any(|(_, mine)| mine.name == scene.name && same_scene(mine, &scene))
+                {
+                    a.notify(format!("You already have \"{theirs}\"."), MessageKind::Info);
                     return;
                 }
+                // Never over one already here: scenes name
+                // themselves, so two people's can easily be called the same.
+                let Some(name) = unused_name(a, &theirs) else {
+                    a.notify(
+                        format!("There are too many scenes called \"{theirs}\" already."),
+                        MessageKind::Error,
+                    );
+                    return;
+                };
+                scene.name.clone_from(&name);
                 if let Err(e) = scene.save(&a.config.scenes_dir_abs()) {
                     a.notify(
                         format!("Couldn't import the scene: {e:#}"),
@@ -2299,7 +2340,16 @@ pub(crate) fn import_scene_inner(
                 // existing index down and leave `selected_scene` on a different
                 // scene.
                 a.refresh_scenes_preserving_selection();
-                a.notify(format!("Imported scene \"{name}\"."), MessageKind::Info);
+                a.notify(
+                    if name == theirs {
+                        format!("\"{name}\" is in your scenes.")
+                    } else {
+                        format!(
+                            "You already have a scene called \"{theirs}\", so this one is \"{name}\"."
+                        )
+                    },
+                    MessageKind::Info,
+                );
             }
             Err(e) => a.notify(
                 format!("Couldn't read the scene file: {e:#}"),

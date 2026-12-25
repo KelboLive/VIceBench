@@ -1129,62 +1129,59 @@ fn install_route_pack_releases_the_lock_during_the_file_copy() {
     assert_eq!(app.lock().unwrap().scenes.len(), 1);
 }
 
-/// Import goes through the same guard: a picked scene file whose name
-/// sanitizes onto an existing scene's file must be refused instead of
-/// silently replacing that scene. Before the fix the import overwrote it.
+/// Scenes name themselves, so someone else's is easily called the same as one
+/// of yours. Importing it must never replace yours.
 #[test]
-fn import_refuses_a_scene_whose_name_sanitizes_onto_an_existing_scene() {
+fn importing_never_replaces_a_scene_of_yours() {
+    use crate::input_macro::{Macro, Waypoint};
     let dir = tempfile::tempdir().unwrap();
-    let incoming_dir = tempfile::tempdir().unwrap();
+    let incoming = tempfile::tempdir().unwrap();
     let app = hermetic_app();
+    let scene = |name: &str, x: f32| Macro {
+        name: name.to_string(),
+        waypoints: vec![Waypoint {
+            t_ms: 0,
+            x,
+            y: 0.0,
+            z: 0.0,
+            heading: 0.0,
+        }],
+        ..Macro::default()
+    };
+    scene("Beach Patrol", 1.0).save(dir.path()).unwrap();
     {
-        let mut guard = app.lock().unwrap();
-        guard.config.scenes_dir = dir.path().to_path_buf();
-        guard.refresh_scenes();
+        let mut a = app.lock().unwrap();
+        a.config.scenes_dir = dir.path().to_path_buf();
+        a.refresh_scenes();
     }
+    let import = |theirs: &Macro| {
+        let path = incoming.path().join("sent.vmacro.json");
+        std::fs::write(&path, serde_json::to_string(theirs).unwrap()).unwrap();
+        import_scene_inner(&app, &path).unwrap()
+    };
+    let names = |state: &AppState| {
+        let mut names: Vec<_> = state.scenes.iter().map(|s| s.name.clone()).collect();
+        names.sort();
+        names
+    };
 
-    // Existing scene "Beach Patrol" on disk.
-    crate::input_macro::Macro {
-        name: "Beach Patrol".to_string(),
-        ..Default::default()
-    }
-    .save(dir.path())
-    .unwrap();
-    {
-        let mut guard = app.lock().unwrap();
-        guard.refresh_scenes();
-    }
-    let existing = dir.path().join("Beach_Patrol.vmacro.json");
+    // The very same name, another route.
+    let state = import(&scene("Beach Patrol", 2.0));
+    assert_eq!(names(&state), ["Beach Patrol", "Beach Patrol 2"]);
+    assert!(state.message.unwrap().text.contains("\"Beach Patrol 2\""));
+    // One that would only end up as the same file.
+    let state = import(&scene("Beach_Patrol", 3.0));
+    assert_eq!(state.scenes.len(), 3);
+    // The same file again adds nothing.
+    let state = import(&scene("Beach Patrol", 1.0));
+    assert_eq!(state.scenes.len(), 3);
+    assert!(state.message.unwrap().text.contains("already have"));
+
+    let mine = Macro::load(&dir.path().join("Beach_Patrol.vmacro.json")).unwrap();
     assert_eq!(
-        crate::input_macro::Macro::load(&existing).unwrap().name,
-        "Beach Patrol"
+        (mine.name.as_str(), mine.waypoints[0].x),
+        ("Beach Patrol", 1.0)
     );
-
-    // Incoming file: a scene named "Beach_Patrol" (same sanitized stem).
-    let incoming = incoming_dir.path().join("Beach_Patrol.vmacro.json");
-    crate::input_macro::Macro {
-        name: "Beach_Patrol".to_string(),
-        ..Default::default()
-    }
-    .save(incoming_dir.path())
-    .unwrap();
-
-    let state = import_scene_inner(&app, &incoming).unwrap();
-    let msg = state
-        .message
-        .expect("a collision must report an error toast");
-    assert_eq!(msg.kind, crate::app::MessageKind::Error);
-    assert!(
-        msg.text.contains("already exists"),
-        "unexpected message: {}",
-        msg.text
-    );
-    // The existing scene is untouched and the list is unchanged.
-    assert_eq!(
-        crate::input_macro::Macro::load(&existing).unwrap().name,
-        "Beach Patrol"
-    );
-    assert_eq!(app.lock().unwrap().scenes.len(), 1);
 }
 
 /// The export/import loop must actually close: a scene exported with
