@@ -174,8 +174,9 @@ behavior, even where the native itself is.
 
 `drive_to_coord` passes `TASK_VEHICLE_DRIVE_TO_COORD` and the natives
 around it the same arguments as Kerosene's Auto Drive (MIT), whose car
-driving its author checked in game. This plugin's copy of it has not been
-run in game yet.
+driving its author checked in game. This plugin's copy has been run in game
+too: it drives to the destination by itself. The driving styles added since,
+the evasive one among them, haven't been checked there yet.
 
 The landing after a teleport is adapted from Kerosene's (MIT) and has not
 been run in game by this project yet either.
