@@ -25,7 +25,7 @@ import { computeVerdict } from '../lib/verdict';
 import { IDLE_GAP_MS, TAIL_LEN } from './constants';
 import { CONFIG, HARDWARE, RUNNER_INFO, SCENES, SETTINGS_STATE, TEMPLATES } from './data';
 import type { DemoPendingCheck, DemoRegistryOverride } from './data';
-import { history, makeRecord } from './history';
+import { history, historyRev, makeRecord, setHistory } from './history';
 import { round2 } from './rng';
 import { runStatusOf, sceneOf, sim, startRun, type Sim } from './sim';
 
@@ -74,8 +74,7 @@ export function finishRun(s: Sim, save: boolean): void {
       record.ab_test_id = countsFor.test_id;
       record.arm_id = countsFor.arm_id;
     }
-    history.unshift({ record, samples: s.samples, hitches: s.hitches });
-    if (history.length > 8) history.pop();
+    setHistory([{ record, samples: s.samples, hitches: s.hitches }, ...history].slice(0, 8));
     pendingFinishedRunId = record.id;
   } else {
     // The backend's `stop_benchmark(false)` path (suite cancel) — the run
@@ -458,6 +457,7 @@ export function buildState(): AppState {
     selected_template: demo.selectedTemplate,
     templates: TEMPLATES,
     history: history.map((e) => e.record),
+    history_rev: historyRev,
     ab_tests: demo.abTests,
     // The demo has no real ab.json persistence to fail reading, so there's
     // never an unreadable entry to report.

@@ -161,6 +161,7 @@ fn rehearsal_app(
         relaunch_transition_in_flight: false,
         startup_swap_recovered: false,
         last_finished_run: None,
+        finished_hitches: None,
         active_ab: None,
         scenes: Vec::new(),
         selected_scene: None,
@@ -196,6 +197,7 @@ fn rehearsal_app(
         driver_label: String::new(),
         driver_label_is_manual: false,
         history: Arc::new(Vec::new()),
+        history_rev: 0,
         ab_tests: Vec::new(),
         ab_tests_unreadable: 0,
         watches: Vec::new(),
@@ -370,14 +372,8 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
         // then publish it.
         let (_, run_save) = app.poll_monitor();
         if let Some(run_save) = run_save {
-            let store = run_save.store();
             let (record, result) = run_save.save();
-            let history = if result.is_ok() {
-                Some(store.list_with_failures())
-            } else {
-                None
-            };
-            app.publish_run_save(record, result, history);
+            app.publish_run_save(record, result);
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -486,14 +482,8 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
         assert!(Instant::now() < deadline, "the tagged run never finished");
         let (_, run_save) = app.poll_monitor();
         if let Some(run_save) = run_save {
-            let store = run_save.store();
             let (record, result) = run_save.save();
-            let history = if result.is_ok() {
-                Some(store.list_with_failures())
-            } else {
-                None
-            };
-            app.publish_run_save(record, result, history);
+            app.publish_run_save(record, result);
         }
         std::thread::sleep(Duration::from_millis(100));
     }

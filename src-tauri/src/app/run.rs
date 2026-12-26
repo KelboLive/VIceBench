@@ -619,6 +619,8 @@ impl App {
             return None;
         }
 
+        self.finished_hitches = Some((run.started_at, run.hitches.clone()));
+
         // Phase 1 (locked): snapshot everything the unlocked save needs. The
         // probe, config reads, and file writes all happen in
         // `PendingRunSave::save` with the lock released. `Stats::compute`
@@ -722,29 +724,24 @@ impl App {
     }
 
     /// Phase 3 of the run save (locked): publish the outcome of the unlocked
-    /// save — the toast, the "last finished run" the Dashboard/HUD read, and
-    /// the refreshed History — then advance the suite if one is still driving.
-    /// `history` is the post-save rescan the caller did OFF the lock (the
-    /// rescan is O(every saved run) and grows unboundedly, so it must not run
-    /// under this lock — same split as `delete_run_inner`); `Some` iff the save
-    /// succeeded. The A/B verdict in the suite advance reads the cached
-    /// History, so the rescan must land before the advance — both happen here,
-    /// in this one hold, in order. The suite only advances when nothing else
-    /// took the run slot during the unlocked save; a manual Start that slipped
-    /// in would otherwise get a second scene started on top of it.
-    pub fn publish_run_save(
-        &mut self,
-        record: RunRecord,
-        result: Result<PathBuf, String>,
-        history: Option<(Vec<RunRecord>, usize)>,
-    ) {
+    /// save — the "last finished run" the Dashboard/HUD read, and its place in
+    /// History — then advance the suite if one is still driving. The A/B verdict
+    /// in the suite advance reads History, so the run lands there first. The suite
+    /// only advances when nothing else took the run slot during the unlocked save;
+    /// a manual Start that slipped in would otherwise get a second scene started
+    /// on top of it.
+    pub fn publish_run_save(&mut self, record: RunRecord, result: Result<PathBuf, String>) {
         match result {
             // How it went is the app's to say: it has the runs to compare it with.
             Ok(_) => {
+                // Newest first, like the list on disk, which needn't be read again
+                // for one run.
+                let at = self
+                    .history
+                    .partition_point(|run| run.started_at > record.started_at);
+                Arc::make_mut(&mut self.history).insert(at, record.clone());
+                self.history_rev += 1;
                 self.last_finished_run = Some(record);
-                if let Some((records, failed)) = history {
-                    self.publish_history(records, failed);
-                }
             }
             Err(e) => self.notify(format!("Couldn't save the run: {e:#}"), MessageKind::Error),
         }

@@ -61,6 +61,39 @@ fn select_template_moves_the_selection() {
     assert_eq!(app.lock().unwrap().selected_template, Some(1));
 }
 
+/// A saved scene is slotted into the list without reading the others again.
+#[test]
+fn a_saved_scene_takes_its_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let scene = |name: &str, day: u32| crate::input_macro::Macro {
+        name: name.to_string(),
+        created_at: format!("2026-01-{day:02}T12:00:00+00:00"),
+        ..Default::default()
+    };
+    let app = hermetic_app();
+    let mut a = app.lock().unwrap();
+    a.config.scenes_dir = dir.path().to_path_buf();
+    for (name, day) in [("old", 1), ("newer", 5)] {
+        scene(name, day).save(dir.path()).unwrap();
+    }
+    a.refresh_scenes();
+    a.selected_scene = Some(1);
+
+    let names = |a: &crate::app::App| -> Vec<String> {
+        a.scenes.iter().map(|(_, m)| m.name.clone()).collect()
+    };
+    let path = scene("between", 3).save(dir.path()).unwrap();
+    a.scene_saved(path);
+    assert_eq!(names(&a), ["newer", "between", "old"]);
+    assert_eq!(a.selected_scene, Some(2), "still on the old one");
+
+    // Saved again: the same scene, not a second one.
+    let path = scene("old", 9).save(dir.path()).unwrap();
+    a.scene_saved(path);
+    assert_eq!(names(&a), ["old", "newer", "between"]);
+    assert_eq!(a.selected_scene, Some(0));
+}
+
 // ── Scene rename ─────────────────────────────────────────────────────────
 
 /// Capitals and spaces can change without the file being another one.
@@ -2492,6 +2525,24 @@ fn write_run_folder(root: &std::path::Path, id: &str, template: &str) {
 }
 
 // ── Repeatability panel ──────────────────────────────────────────────────
+
+/// A run somebody copied into the folder by hand.
+#[test]
+fn find_runs_looks_in_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    let store = crate::run_record::RunStore::new(dir.path().join("runs"));
+    app.lock().unwrap().run_store = store.clone();
+    let before = find_runs_inner(&app).unwrap();
+    assert_eq!(before.message.unwrap().text, "No new runs.");
+    store.save(&minimal_record("mine"), &[], &[]).unwrap();
+    let after = find_runs_inner(&app).unwrap();
+    assert_eq!(after.message.unwrap().text, "Found 1 new run.");
+    assert!(after.history_rev > before.history_rev);
+    // They travel by themselves.
+    assert!(after.history.is_empty());
+    assert_eq!(app.lock().unwrap().history.len(), 1);
+}
 
 /// `repeatability_report_inner` is pure wire-up over `assess_repeatability` —
 /// the math itself is covered by `repeatability.rs`'s own tests, so this only

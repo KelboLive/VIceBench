@@ -121,15 +121,10 @@ other contributors), or you'd need to fork and maintain it yourselves.
 
 **Slice 1 of this now actually exists**, built against today's API — no ABI 1.3 needed:
 `../kerosene-addon/vice_bench_control.cpp` (plus its `build.bat` and `README.md`). It
-writes the player's live position/heading to `position.json` in its own Kerosene data
-folder a few times a second, read-only, no `SendInput`/`GetDC`/`StretchBlt`/`PrintWindow`
-anywhere in it — just the same addon API calls the example and chaos addons already use.
-VIceBench doesn't read that file — landing verification ships through the bare
-ViceBenchNatives plugin instead: after the teleport, `get_position` reads the player
-back and compares against the scene's captured x/y/z/heading within tolerance
-(`verify_scene_landed` in `../src-tauri/src/checkpoint.rs`). So both halves are done —
-"can VIceBench see where the player actually is" and "did the scene actually land"
-— just via the plugin, not via `position.json`.
+captures and respawns vehicles through the addon API. Where the player is, and whether
+the scene did land, goes through the bare ViceBenchNatives plugin: after the teleport,
+`get_position` reads the player back and compares against the scene's captured
+x/y/z/heading within tolerance (`verify_scene_landed` in `../src-tauri/src/checkpoint.rs`).
 
 Once (if) the ABI 1.3 teleport/weather proposal above lands, that same addon would grow
 the other half:

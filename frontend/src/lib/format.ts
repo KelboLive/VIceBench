@@ -13,7 +13,7 @@ export function buildLabel(record: RunRecord): string {
 
 /** The "within noise" band for delta tone colors: below this the delta is
  *  muted (no direction claimed), above it the direction is colored. */
-export const DELTA_NOISE_PCT = 1;
+const DELTA_NOISE_PCT = 1;
 
 /** Tone color for a % delta vs a baseline. `higherIsBetter` picks which
  *  direction counts as good (FPS up = good; frame-time down = good). Within
@@ -85,4 +85,14 @@ export function fmtRecordedDate(iso: string | null): string | null {
   // omits it) so the meta line never renders a dangling "· recorded ".
   if (!iso) return null;
   return /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : iso;
+}
+
+/** `12s` under a minute, `1:02:30` past an hour, else `m:ss`: under a chart. */
+export function fmtElapsed(ms: number): string {
+  const total = Math.round(ms / 1000);
+  if (total < 60) return `${total}s`;
+  const hours = Math.floor(total / 3600);
+  const minutes = String(Math.floor((total % 3600) / 60));
+  const seconds = String(total % 60).padStart(2, '0');
+  return hours > 0 ? `${hours}:${minutes.padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 }

@@ -127,6 +127,8 @@ fn main() {
             commands::hud_closed,
             commands::delete_run,
             commands::get_run_detail,
+            commands::list_history,
+            commands::find_runs,
             commands::collector_staging_dir,
             commands::import_run_dialog,
             commands::import_runs_folder_dialog,

@@ -784,7 +784,7 @@ impl Macro {
             .or_else(|| self.creator_settings.as_ref().map(|c| c.runner))
     }
 
-    pub fn save(&self, dir: &std::path::Path) -> Result<()> {
+    pub fn save(&self, dir: &std::path::Path) -> Result<std::path::PathBuf> {
         std::fs::create_dir_all(dir)?;
         let filename = sanitize_filename(&self.name);
         // Mirrors `run_record::validate_run_id`'s reserved-name check: a
@@ -823,7 +823,7 @@ impl Macro {
         }
         let text = serde_json::to_string_pretty(self)?;
         crate::store_util::write_atomic(&path, text.as_bytes())?;
-        Ok(())
+        Ok(path)
     }
 
     pub fn load(path: &std::path::Path) -> Result<Self> {
@@ -876,24 +876,17 @@ impl Macro {
                 }
             }
         }
-        // Sort newest first by REAL time, not by the raw RFC3339 string: two
-        // scenes saved in different UTC offsets (e.g. a scene imported from
-        // another person's machine) would otherwise sort by their offset text
-        // instead of when they actually happened. Older scenes have an empty
-        // `created_at` and fall back to the file's mtime; anything with no
-        // usable timestamp sorts last.
-        found.sort_by(|a, b| {
-            let ta = scene_sort_time(&a.0, &a.1);
-            let tb = scene_sort_time(&b.0, &b.1);
-            use std::cmp::Ordering;
-            match (ta, tb) {
-                (Some(x), Some(y)) => y.cmp(&x),
-                (Some(_), None) => Ordering::Less,
-                (None, Some(_)) => Ordering::Greater,
-                (None, None) => Ordering::Equal,
-            }
-        });
+        Self::newest_first(&mut found);
         (found, skipped)
+    }
+
+    /// Sorts by REAL time, not by the raw RFC3339 string: two scenes saved in
+    /// different UTC offsets (e.g. a scene imported from another person's machine)
+    /// would otherwise sort by their offset text instead of when they actually
+    /// happened. Older scenes have an empty `created_at` and fall back to the
+    /// file's mtime; anything with no usable timestamp sorts last.
+    pub fn newest_first(scenes: &mut [(std::path::PathBuf, Macro)]) {
+        scenes.sort_by_cached_key(|(path, m)| std::cmp::Reverse(scene_sort_time(path, m)));
     }
 }
 

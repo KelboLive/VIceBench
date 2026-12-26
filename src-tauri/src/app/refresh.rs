@@ -81,6 +81,28 @@ impl App {
             selected.and_then(|p| self.scenes.iter().position(|(sp, _)| sp == &p));
     }
 
+    /// Takes one scene that was just saved into the list. The others stay as they
+    /// are: a recording is megabytes, and reading them all again takes a while.
+    /// The selection stays on its scene, as in
+    /// [`Self::refresh_scenes_preserving_selection`].
+    pub fn scene_saved(&mut self, path: PathBuf) {
+        let Ok(scene) = input_macro::Macro::load(&path) else {
+            return self.refresh_scenes_preserving_selection();
+        };
+        let selected = self
+            .selected_scene
+            .and_then(|i| self.scenes.get(i).map(|(at, _)| at.clone()));
+        let scenes = &mut self.scenes;
+        let same = |a: &PathBuf| a.as_os_str().eq_ignore_ascii_case(&path);
+        match scenes.iter().position(|(at, _)| same(at)) {
+            Some(i) => scenes[i].1 = scene,
+            None => scenes.push((path, scene)),
+        }
+        input_macro::Macro::newest_first(scenes);
+        self.selected_scene =
+            selected.and_then(|at| self.scenes.iter().position(|(other, _)| *other == at));
+    }
+
     /// Where runs, tests and watches are kept: all in the output folder.
     pub fn open_stores(&mut self) {
         let dir = self.config.output_dir_abs();
@@ -143,13 +165,18 @@ impl App {
         crate::plugin_install::follow_layer(self);
     }
 
+    pub fn set_history(&mut self, records: Vec<RunRecord>) {
+        self.history = Arc::new(records);
+        self.history_rev += 1;
+    }
+
     /// Publish a history snapshot that was read from disk. Split out of
     /// [`Self::refresh_history`] so a caller that does the rescan OFF the
     /// shared-state lock — e.g. `delete_run_inner`, whose rescan is
     /// O(every saved run) and grows unboundedly — can re-lock only to assign,
     /// instead of holding the lock across the whole read.
     pub fn publish_history(&mut self, records: Vec<RunRecord>, failed: usize) {
-        self.history = Arc::new(records);
+        self.set_history(records);
         if failed > 0 {
             self.notify(
                 format!(

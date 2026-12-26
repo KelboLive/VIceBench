@@ -2591,6 +2591,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         selected_template: None,
         templates: vec![wire_template_row()],
         history: Arc::new(Vec::new()),
+        history_rev: 0,
         ab_tests: Vec::new(),
         ab_tests_unreadable: 0,
         watches: Vec::new(),
@@ -2675,6 +2676,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         selected_template: Some(1),
         templates: vec![wire_template_row()],
         history: Arc::new(vec![wire_run_record(false)]),
+        history_rev: 0,
         ab_tests: Vec::new(),
         ab_tests_unreadable: 0,
         watches: Vec::new(),
@@ -2775,6 +2777,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         selected_template: None,
         templates: vec![wire_template_row()],
         history: Arc::new(Vec::new()),
+        history_rev: 0,
         ab_tests: vec![
             wire_ab_test(
                 crate::ab_test::AbAxis::Settings,

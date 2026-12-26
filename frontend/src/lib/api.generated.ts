@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 117 #[tauri::command]s in
+ * Scraped from the 119 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -19,15 +19,18 @@
  */
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { reportCommandError } from './error-report';
+import { withHistory } from './history-cache';
 
 // Every command returns Result<T, String>; Tauri turns an Err into a rejected
 // promise. Before it rejects, the error is reported to the backend's error log
 // (fire-and-forget — see frontend/src/lib/error-report.ts), so a failed command
 // leaves a durable trace next to the fading toast. This wrapper is emitted here
 // rather than hand-written, so every command — current and future — is covered.
+// The saved runs travel by themselves: see frontend/src/lib/history-cache.ts.
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
-    return await tauriInvoke<T>(cmd, args);
+    const history = () => tauriInvoke<History>('list_history');
+    return await withHistory(await tauriInvoke<T>(cmd, args), history);
   } catch (err) {
     reportCommandError(cmd, err);
     throw err;
@@ -150,6 +153,7 @@ export interface AppState {
   selected_template: number | null;
   templates: TemplateRow[];
   history: RunRecord[];
+  history_rev: number;
   ab_tests: AbTest[];
   ab_tests_unreadable: number;
   watches: Watch[];
@@ -361,6 +365,11 @@ export interface HardwareInfo {
   gpu_name: string;
   gpu_vram_total_mb: number;
   tool_version: string;
+}
+
+export interface History {
+  rev: number;
+  runs: RunRecord[];
 }
 
 export interface Hitch {
@@ -889,6 +898,8 @@ export const api = {
   setBenchmarkDuration: (seconds: number) => invoke<AppState>('set_benchmark_duration', { seconds }),
   deleteRun: (id: string) => invoke<AppState>('delete_run', { id }),
   getRunDetail: (id: string) => invoke<RunDetail>('get_run_detail', { id }),
+  findRuns: () => invoke<AppState>('find_runs'),
+  listHistory: () => invoke<History>('list_history'),
   repeatabilityReport: () => invoke<RepeatabilityReport>('repeatability_report'),
   collectorStagingDir: () => invoke<string | null>('collector_staging_dir'),
   importRunDialog: () => invoke<AppState>('import_run_dialog'),

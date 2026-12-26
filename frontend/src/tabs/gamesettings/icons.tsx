@@ -10,7 +10,7 @@ import type { ReactElement } from 'react';
 import { ICON } from '../../lib/icon';
 
 /** Monitor/device glyph — the Picture group. */
-export function PictureIcon(): ReactElement {
+function PictureIcon(): ReactElement {
   return (
     <svg {...ICON}>
       <rect x="3" y="4.5" width="18" height="12" rx="1.6" />
@@ -20,7 +20,7 @@ export function PictureIcon(): ReactElement {
 }
 
 /** Sun glyph — the HDR tuning group. */
-export function HdrIcon(): ReactElement {
+function HdrIcon(): ReactElement {
   return (
     <svg {...ICON}>
       <circle cx="12" cy="12" r="4" />
@@ -30,7 +30,7 @@ export function HdrIcon(): ReactElement {
 }
 
 /** Flask glyph — the Experimental group. */
-export function ExperimentalIcon(): ReactElement {
+function ExperimentalIcon(): ReactElement {
   return (
     <svg {...ICON}>
       <path d="M9 3h6M10 3v6.2L4.8 18a1.8 1.8 0 0 0 1.55 2.7h11.3A1.8 1.8 0 0 0 19.2 18L14 9.2V3" />

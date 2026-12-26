@@ -1413,8 +1413,9 @@ fn overrides() -> OverrideStore {
     guard.as_ref().expect("just set").as_ref().clone()
 }
 
-/// Replaces the active override store (after a successful apply).
-pub fn set_overrides(store: OverrideStore) {
+/// Replaces the active override store.
+#[cfg(test)]
+pub(crate) fn set_overrides(store: OverrideStore) {
     let mut guard = OVERRIDE_STORE.write().unwrap_or_else(|e| e.into_inner());
     *guard = Some(Arc::new(store));
     drop(guard);

@@ -281,6 +281,64 @@ const HOTKEY_EVENTS: [(Hotkey, &str); 6] = [
     (Hotkey::OverlayDetail, "freecam-overlay-detail-toggle"),
 ];
 
+/// Leaves out a batch that says what the last one did. With no game running
+/// that's nearly all of them, and each would be sent to and read by both windows
+/// ten times a second. Once a second it's sent anyway, for a window that has
+/// just been opened.
+#[derive(Default)]
+struct Sent {
+    last: Option<(String, Instant)>,
+}
+
+impl Sent {
+    const ANYWAY: Duration = Duration::from_secs(1);
+
+    fn unless_the_same(
+        &mut self,
+        payload: &Telemetry,
+        send: impl FnOnce(&serde_json::value::RawValue) -> tauri::Result<()>,
+    ) -> tauri::Result<()> {
+        let json = serde_json::to_string(payload)?;
+        if let Some((last, at)) = &self.last
+            && *last == json
+            && at.elapsed() < Self::ANYWAY
+        {
+            return Ok(());
+        }
+        let json = serde_json::value::RawValue::from_string(json)?;
+        send(&json)?;
+        self.last = Some((json.get().to_string(), Instant::now()));
+        Ok(())
+    }
+}
+
+/// The first-run checklist. Without a layer it goes looking for one on the disk,
+/// so it's made once a second, not with every batch.
+#[derive(Default)]
+struct Onboarding {
+    last: Option<(OnboardingState, Instant)>,
+}
+
+impl Onboarding {
+    fn now(&mut self, app: &App) -> Option<OnboardingState> {
+        if !app.onboarding_visible() {
+            self.last = None;
+            return None;
+        }
+        let fresh = |(_, at): &&(OnboardingState, Instant)| at.elapsed() < Duration::from_secs(1);
+        if self.last.as_ref().filter(fresh).is_none() {
+            self.last = Some((crate::commands::onboarding_state(app), Instant::now()));
+        }
+        self.last.as_ref().map(|(state, _)| state.clone())
+    }
+
+    fn all_done(&self) -> bool {
+        self.last
+            .as_ref()
+            .is_some_and(|(state, _)| state.steps.iter().all(|step| step.done))
+    }
+}
+
 /// Spawns the telemetry thread. Polls every 50 ms (20 Hz, matching the
 /// old egui loop), emits a batch every 100 ms.
 pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
@@ -300,24 +358,11 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
         // identity changes (a new run started, or none is active).
         let mut run_identity: Option<Instant> = None;
         let mut hitch_cursor = 0usize;
-        // Id of the most recently finished run whose unstreamed hitch tail
-        // has been flushed back from its saved record, so each finished
-        // run's tail reaches the wire exactly once.
-        let mut last_flushed_finished: Option<String> = None;
-        // Tail-start cursor for the finished run's flush, keyed by run id.
-        // Captured the first time a finished run is seen (while `hitch_cursor`
-        // still holds the active-run position from before the run was dropped)
-        // and reused on retries, so a failed `load_hitches` doesn't silently
-        // lose the tail — and a retry doesn't re-extend from the cursor that
-        // gets reset to 0 once `active_run` is gone (which would double-count).
-        let mut flush_cursor: Option<(String, usize)> = None;
-        // Consecutive failed `load_hitches` attempts for the current finished
-        // run. Bounded so a permanently missing record doesn't busy-loop the
-        // 50 ms poll forever; reset whenever a new finished run is seen.
-        let mut flush_attempts = 0usize;
         // Last message text emitted as a toast, for one-shot dedup.
         let mut last_toast: Option<String> = None;
         let mut last_emit = Instant::now();
+        let mut sent = Sent::default();
+        let mut onboarding = Onboarding::default();
         // Edge-trigger latch for the error log: `true` once a failed
         // "telemetry" emit has been recorded, so a persistently failing
         // emit doesn't log every tick. Cleared on the next successful emit.
@@ -338,11 +383,6 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             .ok()
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_else(|| "vicebench.exe".to_string());
-
-        // Give up flushing a finished run's hitch tail after this many failed
-        // `load_hitches` attempts (~2 s at the 50 ms poll) so a permanently
-        // missing record doesn't busy-loop the poll forever.
-        const FLUSH_MAX_ATTEMPTS: usize = 40;
 
         // Every lock below is poison-tolerant (`into_inner()`): a panic in some
         // other thread must not take the telemetry thread down with it — this is
@@ -391,7 +431,9 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // take/put-back window to lose a sample). A run with no samples yet
             // keeps `background_stats: None`, which stamps a clean (not guessed)
             // `contaminated` flag.
-            if let Some(watch) = bg_watch.as_mut() && watch.poll().is_some() {
+            if let Some(watch) = bg_watch.as_mut()
+                && watch.poll().is_some()
+            {
                 let stats = watch.stats();
                 let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();
@@ -413,7 +455,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                     e.into_inner()
                 });
                 let run_save =
-                    app.poll_monitor_commit(extract.rows.clone(), swap_results, relaunch_outcome);
+                    app.poll_monitor_commit(&extract.rows, swap_results, relaunch_outcome);
                 // A suite auto-advance that just finished a scene may have
                 // armed a checkpoint during the commit's auto-stop; take
                 // the plan out so the blocking round-trip runs unlocked.
@@ -439,23 +481,12 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // applied in this same tick, matching the old synchronous path.
             let mut checkpoint_apply = pending_apply;
             if let Some(run_save) = run_save {
-                // Phase 2b (UNLOCKED): the History rescan the publish needs —
-                // O(every saved run) and growing unboundedly, so it must not run
-                // under the lock (same split as `delete_run_inner`). Take the
-                // store handle before `save` consumes the pending; only rescan
-                // when the save succeeded.
-                let store = run_save.store();
                 let (record, result) = run_save.save();
-                let history = if result.is_ok() {
-                    Some(store.list_with_failures())
-                } else {
-                    None
-                };
                 let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();
                     e.into_inner()
                 });
-                app.publish_run_save(record, result, history);
+                app.publish_run_save(record, result);
                 if checkpoint_apply.is_none() {
                     checkpoint_apply = app.pending_checkpoint_apply.take();
                     if let Some(apply) = &checkpoint_apply {
@@ -471,72 +502,22 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 crate::checkpoint::set_up_on_a_thread(&app, apply);
             }
 
-            // Collect hitches from the active run, keeping the cursor in
-            // step with the run's identity. When a run finishes,
-            // `poll_monitor`'s auto-stop ingests the final rows and drops
-            // the run in the same call, so its last hitches are no longer
-            // reachable from `active_run` — but `stop_benchmark` saved the
-            // full hitch list before dropping it, so read the unstreamed
-            // tail back from the saved record. This runs before the cursor
-            // reset below, and also covers the suite path, where the next
-            // scene starts inside the same poll and `active_run` is already
-            // `Some` again by the time we look.
+            // The active run's new hitches. A run that has just been stopped is
+            // gone from there, with the last of them: `stop_benchmark` left them
+            // for this. Those come first, as the next scene of a suite can have
+            // started since.
             {
-                let app = app.lock().unwrap_or_else(|e| {
+                let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();
                     e.into_inner()
                 });
-
-                if let Some(finished) = app.last_finished_run.as_ref()
-                    && last_flushed_finished.as_deref() != Some(finished.id.as_str())
-                {
-                    // Tail-start cursor: on the first look at a finished run,
-                    // `hitch_cursor` still holds the active-run position from
-                    // before the run was dropped, so `saved[cursor..]` is
-                    // exactly the unstreamed tail. On a retry, reuse the
-                    // captured value — the live cursor is reset to 0 once
-                    // `active_run` is gone, so reading from it again would
-                    // double-count the hitches already streamed.
-                    let tail_start = match &flush_cursor {
-                        Some((id, cur)) if id.as_str() == finished.id.as_str() => *cur,
-                        _ => {
-                            flush_attempts = 0;
-                            hitch_cursor
-                        }
+                if let Some((run, last)) = app.finished_hitches.take() {
+                    let sent = if run_identity == Some(run) {
+                        hitch_cursor
+                    } else {
+                        0
                     };
-                    match app.run_store.load_hitches(&finished.id) {
-                        Ok(saved) => {
-                            if tail_start < saved.len() {
-                                hitches.extend_from_slice(&saved[tail_start..]);
-                            }
-                            last_flushed_finished = Some(finished.id.clone());
-                            flush_cursor = Some((finished.id.clone(), tail_start));
-                        }
-                        Err(_) => {
-                            // Transient load failure: remember the tail start
-                            // and retry on a later poll. Give up after a
-                            // bounded number of attempts so a permanently
-                            // missing record doesn't busy-loop the poll.
-                            flush_cursor = Some((finished.id.clone(), tail_start));
-                            flush_attempts += 1;
-                            if flush_attempts >= FLUSH_MAX_ATTEMPTS {
-                                last_flushed_finished = Some(finished.id.clone());
-                                // Giving up means the tail never reaches the
-                                // wire (and the run record's hitch list stays
-                                // short) — log it once, so the export shows
-                                // why a finished run's hitches are missing.
-                                crate::error_log::record(
-                                    crate::error_log::LogLevel::Error,
-                                    "telemetry",
-                                    format!(
-                                        "gave up flushing run {}'s stutter tail after {} attempts — those stutters won't reach the run record",
-                                        finished.id.as_str(),
-                                        FLUSH_MAX_ATTEMPTS
-                                    ),
-                                );
-                            }
-                        }
-                    }
+                    hitches.extend_from_slice(last.get(sent..).unwrap_or_default());
                 }
 
                 match &app.active_run {
@@ -592,9 +573,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                     warn_poisoned();
                     e.into_inner()
                 });
-                for row in &samples {
-                    latest = Some(*row);
-                }
+                latest = samples.last().copied().or(latest);
 
                 // Message slot → one-shot toast on change. Reset the dedup
                 // whenever the slot is empty: the slot expires after 6 s, and
@@ -658,10 +637,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                         .as_ref()
                         .map(crate::commands::pending_summary),
                     toast,
-                    onboarding: app.onboarding_visible().then(|| OnboardingState {
-                        steps: app.onboarding_steps(),
-                        next_tab: app.onboarding_next_tab().map(str::to_string),
-                    }),
+                    onboarding: onboarding.now(&app),
                     finished_run_id,
                     checkpoint_pending: app.checkpoint_confirm_pending,
                     auto_apply: app.scene_state_auto_apply_result.as_ref().map(|r| match r {
@@ -698,7 +674,10 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                                     .map(|(_, m)| m.name.clone())
                             })
                             .flatten(),
-                        suite_kind_label: app.suite_kind.as_ref().map(|k| k.status_label().to_string()),
+                        suite_kind_label: app
+                            .suite_kind
+                            .as_ref()
+                            .map(|k| k.status_label().to_string()),
                     },
                     graphics: graphics_config(&app.settings_values),
                     error_log_count: crate::error_log::count(),
@@ -710,7 +689,9 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 // emit blanks the UI until it recovers; log the transition
                 // into failure only (a persistently failing emit would
                 // otherwise log every tick).
-                if let Err(e) = handle.emit("telemetry", &payload) {
+                if let Err(e) =
+                    sent.unless_the_same(&payload, |json| handle.emit("telemetry", json))
+                {
                     if !emit_failed {
                         emit_failed = true;
                         crate::error_log::record(
@@ -735,6 +716,9 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                     e.into_inner()
                 });
                 app.poll_hotkey();
+                if onboarding.all_done() {
+                    app.onboarding_tick();
+                }
                 let expired = app
                     .message
                     .as_ref()
@@ -742,7 +726,6 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 if expired {
                     app.message = None;
                 }
-                app.onboarding_tick();
                 HOTKEY_EVENTS.map(|(hotkey, event)| (event, app.input.hotkeys().take(hotkey)))
             };
             // The window does what they stand for, with the command its own
@@ -750,7 +733,11 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // for the game. One event for each press.
             for (event, times) in presses {
                 // Twice within a moment shows and hides, which is nothing.
-                let times = if event.ends_with("-toggle") { times.min(1) } else { times };
+                let times = if event.ends_with("-toggle") {
+                    times.min(1)
+                } else {
+                    times
+                };
                 for _ in 0..times {
                     if let Err(e) = handle.emit(event, ()) {
                         crate::commands::lock_app(&app).notify(
@@ -782,7 +769,7 @@ mod tests {
 
     use super::{
         AutoApply, GraphicsConfig, OnboardingState, PendingSummary, RecordingStatus, RunStatus,
-        SuiteStatus, Telemetry, Toast,
+        Sent, SuiteStatus, Telemetry, Toast,
     };
     use crate::app::{CreatorRunPhase, MessageKind, OnboardingStep, StepFocus};
     use crate::input_macro::SceneState;
@@ -891,6 +878,37 @@ mod tests {
             },
             error_log_count: 7,
         }
+    }
+
+    #[test]
+    fn a_batch_that_says_nothing_new_isnt_sent() {
+        let mut sent = Sent::default();
+        let mut times = 0;
+        let mut payload = full_payload();
+        let mut go = |payload: &Telemetry, sent: &mut Sent| {
+            sent.unless_the_same(payload, |json| {
+                let read: serde_json::Value = serde_json::from_str(json.get()).unwrap();
+                assert_eq!(read, serde_json::to_value(payload).unwrap());
+                times += 1;
+                Ok(())
+            })
+            .unwrap();
+            times
+        };
+        assert_eq!(go(&payload, &mut sent), 1);
+        assert_eq!(go(&payload, &mut sent), 1);
+        payload.playing = !payload.playing;
+        assert_eq!(go(&payload, &mut sent), 2);
+        // A window that has just been opened hears it soon, too.
+        sent.last.as_mut().unwrap().1 -= Sent::ANYWAY;
+        assert_eq!(go(&payload, &mut sent), 3);
+        // One that didn't get through is sent again.
+        payload.attached = !payload.attached;
+        assert!(
+            sent.unless_the_same(&payload, |_| Err(tauri::Error::WindowNotFound))
+                .is_err()
+        );
+        assert_eq!(go(&payload, &mut sent), 4);
     }
 
     /// The wire contract: every top-level field the frontend reads is present

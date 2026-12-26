@@ -70,14 +70,8 @@ void testControl(const char* built, const std::string& mods) {
         memcpy(out, g_data.c_str(), g_data.size() + 1);
         return KEROSENE_OK;
     };
-    api.get_player_position = [](void*, float at[4]) -> int32_t {
-        at[0] = 1, at[1] = 2, at[2] = 3, at[3] = 0;
-        return KEROSENE_OK;
-    };
     api.menu_create = [](void*, const char*) -> KeroMenu { return 1; };
-    api.add_toggle = [](void*, KeroMenu, const char*, const char*, int32_t, KeroToggleFn, void*) -> KeroItem { return 1; };
     api.add_info = [](void*, KeroMenu, const char*, const char*, KeroTextFn, void*) -> KeroItem { return 1; };
-    api.item_set_saved = [](void*, KeroItem, int32_t) -> int32_t { return KEROSENE_OK; };
     api.subscribe = [](void*, uint32_t, KeroEventFn, void*) -> int32_t { return 1; };
     api.register_tick = [](void*, KeroTickFn fn, void*) -> int32_t {
         g_tick = fn;
@@ -101,7 +95,8 @@ void testControl(const char* built, const std::string& mods) {
     CHECK(g_tick != nullptr);
     if (g_tick) g_tick(nullptr, 1.0);
     std::string text;
-    CHECK(files::read(g_data + "position.json", text) && text.find("\"x\":1.000") != std::string::npos);
+    // It has no other business on the disk while the game runs.
+    CHECK(!files::read(g_data + "position.json", text));
     CHECK(files::read(g_data + "vicebench-ack.json", text));
     CHECK(!files::read(g_data + "vicebench-command.json", text));
     CHECK(g_job != nullptr);

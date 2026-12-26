@@ -503,13 +503,48 @@ fn a_game_that_closes_mid_run_is_not_saved() {
     run.seen_attached = true;
     app.active_run = Some(run);
     // One missed look isn't an exit.
-    assert!(app.poll_monitor_commit(Vec::new(), None, None).is_none());
+    assert!(app.poll_monitor_commit(&[], None, None).is_none());
     assert!(app.active_run.is_some());
     app.active_run.as_mut().unwrap().gone_since = Some(Instant::now() - Duration::from_secs(2));
-    assert!(app.poll_monitor_commit(Vec::new(), None, None).is_none());
+    assert!(app.poll_monitor_commit(&[], None, None).is_none());
     assert!(app.active_run.is_none());
     let (text, _, _) = app.message.as_ref().unwrap();
     assert!(text.contains("closed during \"Mayhem\""), "{text}");
+}
+
+/// The saved list isn't read again for one run, so it has to end up as if it was.
+#[test]
+fn a_finished_run_takes_its_place_in_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = epoch_app();
+    app.run_store = crate::run_record::RunStore::new(dir.path().to_path_buf());
+    let hitch = crate::metrics::Hitch {
+        t_ms: 3,
+        frame_ms: 99.0,
+        over_baseline_ms: 80.0,
+    };
+    for (n, name) in ["First", "Second", "Third"].into_iter().enumerate() {
+        let mut run = running_run(name, vec![sample(0), sample(1)]);
+        run.hitches.push(hitch);
+        let began = run.started_at;
+        app.active_run = Some(run);
+        let pending = app.stop_benchmark(true).unwrap();
+        // The last stutters are there for the telemetry thread to send.
+        let (of, last) = app.finished_hitches.take().unwrap();
+        assert_eq!((of, last.len()), (began, 1));
+        let (record, result) = pending.save();
+        app.publish_run_save(record, result);
+        assert_eq!(app.history_rev, n as u64 + 1);
+    }
+    let names = |runs: &[crate::run_record::RunRecord]| -> Vec<String> {
+        runs.iter().map(|run| run.scene_name.clone()).collect()
+    };
+    assert_eq!(names(&app.history), ["Third", "Second", "First"]);
+    assert_eq!(names(&app.history), names(&app.run_store.list()));
+    // Nothing was saved, so nothing changed.
+    app.active_run = Some(running_run("Fourth", vec![sample(0)]));
+    assert!(app.stop_benchmark(false).is_none());
+    assert_eq!((app.history_rev, app.history.len()), (3, 3));
 }
 
 /// The lead-in is the player standing still.
@@ -517,11 +552,11 @@ fn a_game_that_closes_mid_run_is_not_saved() {
 fn nothing_is_measured_during_the_lead_in() {
     let mut run = running_run("Mayhem", Vec::new());
     run.started_at = Instant::now() + Duration::from_secs(60);
-    run.ingest(vec![sample(0)]);
+    run.ingest(&[sample(0)]);
     assert!(run.samples.is_empty());
     assert!(run.elapsed().is_zero());
     run.started_at = Instant::now();
-    run.ingest(vec![sample(1)]);
+    run.ingest(&[sample(1)]);
     assert_eq!(run.samples.len(), 1);
 }
 
@@ -748,14 +783,9 @@ fn stop_benchmark_saves_the_run_and_completes_the_suite() {
     // lock (the rescan is O(every saved run), so it must not run under it).
     let (record, result) = pending.unwrap().save();
     assert!(result.is_ok(), "the run should save: {result:?}");
-    let history = if result.is_ok() {
-        Some(app.run_store.list_with_failures())
-    } else {
-        None
-    };
 
     // Phase 3 (locked): publish the outcome.
-    app.publish_run_save(record, result, history);
+    app.publish_run_save(record, result);
 
     assert!(app.last_finished_run.is_some());
     assert_eq!(app.history.len(), 1);
@@ -795,11 +825,7 @@ fn queue_custom_suite_advances_automatically_and_respects_repetition_counts() {
     );
     let (record, result) = pending.unwrap().save();
     assert!(result.is_ok(), "the run should save: {result:?}");
-    let history = result
-        .as_ref()
-        .ok()
-        .map(|_| app.run_store.list_with_failures());
-    app.publish_run_save(record, result, history);
+    app.publish_run_save(record, result);
 
     assert_eq!(app.history.len(), 1, "the first rep's run is saved");
     assert!(
@@ -878,11 +904,7 @@ fn queue_custom_suite_completion_leaves_the_app_idle_like_a_manual_run() {
     let pending = app.stop_benchmark(true);
     let (record, result) = pending.unwrap().save();
     assert!(result.is_ok(), "the run should save: {result:?}");
-    let history = result
-        .as_ref()
-        .ok()
-        .map(|_| app.run_store.list_with_failures());
-    app.publish_run_save(record, result, history);
+    app.publish_run_save(record, result);
 
     // Same idle shape a manual (non-suite) Stop leaves behind.
     assert!(app.active_run.is_none());
@@ -942,14 +964,9 @@ fn stop_benchmark_defers_the_save_until_published() {
         !app.run_store.list().is_empty(),
         "phase 2 must write the run to the store"
     );
-    let history = if result.is_ok() {
-        Some(app.run_store.list_with_failures())
-    } else {
-        None
-    };
 
     // Phase 3 (locked): publish the outcome.
-    app.publish_run_save(record, result, history);
+    app.publish_run_save(record, result);
     assert!(app.last_finished_run.is_some());
     assert_eq!(app.history.len(), 1);
     assert!(

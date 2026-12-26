@@ -82,6 +82,14 @@ describe('FrameGraph axes', () => {
     expect(labels).toHaveLength(4);
     expect(labels[3]).toBe('now');
   });
+
+  it('tells the time by the samples, not by how many there are', () => {
+    // PresentMon at 250 frames a second, 40 minutes after opening VIceBench.
+    const samples = Array.from({ length: 601 }, (_, i) => snapshot(4, 2_400_000 + i * 4));
+    render(<FrameGraph samples={samples} mode="flow" />);
+    const labels = Array.from(document.querySelectorAll('.axis-x span')).map(s => s.textContent);
+    expect(labels).toEqual(['-2.4s', '-1.6s', '-0.8s', 'now']);
+  });
 });
 
 describe('downsample', () => {

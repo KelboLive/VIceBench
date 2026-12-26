@@ -20,14 +20,14 @@ export type TickClass = 'GpuBound' | 'CpuBound' | 'Balanced' | 'Unknown';
 
 /** The dashboard polls the backend at ~20 Hz (`Monitor::poll`'s 50ms
  *  `min_interval`) — one window's worth of ticks for an ~1s bucket. */
-export const TICK_HZ = 20;
+const TICK_HZ = 20;
 
 /** Ticks per ~1s classification window. */
-export const WINDOW_TICKS = TICK_HZ;
+const WINDOW_TICKS = TICK_HZ;
 
 /** Consecutive majority-matching windows (~3s) required before the live
  *  verdict flips to a different class. */
-export const CONSECUTIVE_WINDOWS_TO_FLIP = 3;
+const CONSECUTIVE_WINDOWS_TO_FLIP = 3;
 
 /** One tick's classification — see `TickClass`'s Rust-side doc for the exact
  *  thresholds this mirrors. */

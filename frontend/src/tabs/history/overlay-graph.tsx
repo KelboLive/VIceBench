@@ -11,7 +11,7 @@
  * rendering machinery, matching how `low-pct-chart.tsx` already does a
  * plain-SVG multi-line chart alongside FrameGraph.
  *
- * X-axis alignment: elapsed time from each run's own start (`Snapshot.t_ms`),
+ * X-axis alignment: elapsed time from each run's own start,
  * not % of run duration. Runs being compared are normally the same scene
  * replayed with the same fixed-length recording, so two runs of equal length
  * should line up tick-for-tick; normalizing to % would instead stretch a run
@@ -21,6 +21,8 @@
  * itself useful information (a crash, an early abort) that %-normalizing
  * would erase.
  */
+import { ChartAxes } from '../../components/ChartAxes';
+import { fmtElapsed } from '../../lib/format';
 import type { ReactElement } from 'react';
 import type { Snapshot } from '../../lib/api';
 import { EmptyNote, CompareIcon } from '../../components/EmptyNote';
@@ -47,16 +49,6 @@ function gridValues(lo: number, hi: number, step: number): number[] {
   return out;
 }
 
-/** `12.4s` under a minute, `m:ss` past it — same shape as low-pct-chart's
- *  `formatT`, kept local since it's a 6-line pure function, not shared state. */
-function formatT(ms: number): string {
-  const totalS = Math.round(ms / 1000);
-  if (totalS < 60) return `${totalS}s`;
-  const m = Math.floor(totalS / 60);
-  const s = totalS % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
 export function OverlayGraph({ series }: { series: OverlaySeries[] }): ReactElement {
   const ready = series.filter((s): s is OverlaySeries & { samples: Snapshot[] } => s.samples !== null && s.samples.length > 0);
 
@@ -74,7 +66,10 @@ export function OverlayGraph({ series }: { series: OverlaySeries[] }): ReactElem
   const plotted = ready.map(s => {
     const vals = s.samples.map(x => x.frame_ms);
     const { pts } = downsample(vals, MAX_POINTS);
-    return { ...s, pts, tOf: (idx: number) => s.samples[idx].t_ms };
+    // `t_ms` counts from when VIceBench was opened, and that's another time for
+    // each run.
+    const began = s.samples[0].t_ms;
+    return { ...s, pts, tOf: (idx: number) => s.samples[idx].t_ms - began };
   });
 
   let minV = Infinity;
@@ -104,8 +99,8 @@ export function OverlayGraph({ series }: { series: OverlaySeries[] }): ReactElem
     pts.map((p, i) => `${i ? 'L' : 'M'}${xOf(tOf(p.idx)).toFixed(1)},${yOf(p.v).toFixed(1)}`).join(' ');
 
   const xTicks = [0, 1 / 3, 2 / 3, 1].map(fr => ({
-    left: fr * 100,
-    label: formatT(fr * maxT),
+    at: fr * 100,
+    label: fmtElapsed(fr * maxT),
   }));
 
   return (
@@ -128,20 +123,7 @@ export function OverlayGraph({ series }: { series: OverlaySeries[] }): ReactElem
             />
           ))}
         </svg>
-        <div className="axis-y" style={{ height: H }}>
-          {gridV.map(v => (
-            <span key={v} style={{ top: `${((yOf(v) / H) * 100).toFixed(2)}%` }}>
-              {v}
-            </span>
-          ))}
-        </div>
-        <div className="axis-x">
-          {xTicks.map((t, i) => (
-            <span key={i} style={{ left: `${t.left.toFixed(2)}%` }}>
-              {t.label}
-            </span>
-          ))}
-        </div>
+        <ChartAxes height={H} x={xTicks} y={gridV.map(v => ({ at: (yOf(v) / H) * 100, label: v }))} />
       </div>
       <div className="legend">
         {series.map(s => (

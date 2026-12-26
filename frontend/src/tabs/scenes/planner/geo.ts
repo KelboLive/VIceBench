@@ -16,7 +16,7 @@ export interface Spot {
 
 export const MAP_WIDTH = 2453;
 export const MAP_HEIGHT = 3150;
-export const METRES = 6;
+const METRES = 6;
 
 export const toGame = (p: Spot): Spot => ({ x: p.x * METRES - 10800, y: 9900 - p.y * METRES });
 export const toMap = (p: Spot): Spot => ({ x: (p.x + 10800) / METRES, y: (9900 - p.y) / METRES });
@@ -32,7 +32,7 @@ export function lengthOf(line: Spot[]): number {
 // ── Roads ───────────────────────────────────────────────────────────────
 
 /** The furthest from a road the game's driver still accepts a place. */
-export const ROAD_REACH = 120;
+const ROAD_REACH = 120;
 
 /** The nearest place on a road to `p`, or null when there's none within
  * reach. */

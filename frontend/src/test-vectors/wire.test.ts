@@ -548,6 +548,7 @@ const appStateShape: AppState = {
   selected_template: null,
   templates: [templateRowShape],
   history: [runRecordShape],
+  history_rev: 0,
   ab_tests: [abTestShape],
   ab_tests_unreadable: 0,
   watches: [watchShape],

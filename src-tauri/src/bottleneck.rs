@@ -22,14 +22,6 @@ pub const TICK_HZ: f64 = 20.0;
 /// Ticks per ~1 s classification window, derived from [`TICK_HZ`].
 pub const WINDOW_TICKS: usize = TICK_HZ as usize;
 
-/// How many consecutive majority-matching windows (~3 s at [`WINDOW_TICKS`])
-/// it takes to flip the LIVE verdict — read and applied by the frontend's
-/// hysteresis, not used in the per-run summary (which has no "previous
-/// verdict" to flip from). Exported from here anyway so the one number that
-/// defines "spike-resistant" lives in one place conceptually, even though
-/// Rust and TypeScript can't literally share a constant across the wire.
-pub const CONSECUTIVE_WINDOWS_TO_FLIP: usize = 3;
-
 /// One tick's (or one window's majority) classification.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TickClass {

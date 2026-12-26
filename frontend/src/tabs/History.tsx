@@ -60,7 +60,7 @@ import { EyeIcon, FilmIcon, ListCheckIcon, RepeatIcon } from './history/icons';
 export { buildLabel, driftCallLabel, driftCallTone, settingsDiffer } from './history/helpers';
 
 export function History(): ReactElement | null {
-  const { state, sparkMode, refresh, pushToast, runToShow, showRun } = useStore();
+  const { state, sparkMode, pushToast, runToShow, showRun } = useStore();
 
   // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
   const { busy, run } = useCommandRunner('History command');
@@ -296,7 +296,7 @@ export function History(): ReactElement | null {
             { label: 'Import a run…', onClick: () => void run(() => api.importRunDialog()) },
             { label: 'Import a folder of runs…', onClick: () => void run(() => api.importRunsFolderDialog()) },
             { label: 'Export everything as CSV…', onClick: () => void run(() => api.exportAllCsvDialog()) },
-            { label: 'Look for new runs', onClick: () => void refresh() },
+            { label: 'Look for new runs', onClick: () => void run(() => api.findRuns()) },
           ]}
         >
           Import and export
