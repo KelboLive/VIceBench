@@ -436,7 +436,7 @@ plugins. Building from source:
    finds nothing, point **App settings → Layer** at the layer you use and set
    its folder (VODKA Continued's, larp-more-better's, LARPCity's or Darner's) so it can find
    `settings.ini` automatically. For any other layer, add an entry to
-   `layers.json` next to the exe (install markers let it auto-detect, or set
+   `layers.json` in VIceBench's folder (install markers let it auto-detect, or set
    **settings.ini override** under Advanced paths). See
    [docs/benchmark.md](docs/benchmark.md#describing-another-layer-in-layersjson).
 3. Record a scene on the **Scenes** tab, import one someone shared with you, or install

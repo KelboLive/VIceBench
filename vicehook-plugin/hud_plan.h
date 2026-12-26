@@ -140,7 +140,7 @@ inline void showPlan(bool atOnce = false) {
 inline void openPlan() {
     if (!route::ready()) {
         std::string text;
-        if (!hudlink::readAll(hudlink::g_folder + "roads.txt", text) || !route::load(text)) return say("Open VIceBench once to load the map's roads");
+        if (!files::read(hudlink::g_folder + "roads.txt", text) || !route::load(text)) return say("Open VIceBench once to load the map's roads");
     }
     Plan& p = g_plan;
     p.savedCount = g_state.planned;

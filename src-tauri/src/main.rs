@@ -33,6 +33,7 @@ fn main() {
         return;
     }
 
+    vicebench::data_home::bring_over();
     vicebench::scene_files::open(&files);
 
     // The runtime layer registry must exist before `App::new()` loads the

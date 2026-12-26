@@ -12,6 +12,7 @@
 #pragma once
 
 #include "main.h"
+#include "files.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -57,20 +58,10 @@ inline State g_state;
 inline std::vector<Vehicle> g_vehicles;
 inline std::vector<Weapon> g_weapons;
 inline std::vector<Place> g_places;
-inline std::string g_folder;  // for fopen, with a slash at the end
+inline std::string g_folder;  // UTF-8, with a slash at the end
 inline bool g_unanswered = false;  // a request nobody picked up
 
 using Fields = std::map<std::string, std::string>;
-
-inline bool readAll(const std::string& path, std::string& out) {
-    FILE* f = fopen(path.c_str(), "rb");
-    if (!f) return false;
-    out.clear();
-    char buffer[4096];
-    for (size_t n; (n = fread(buffer, 1, sizeof buffer, f)) > 0;) out.append(buffer, n);
-    fclose(f);
-    return true;
-}
 
 inline std::vector<std::string> split(const std::string& line, char by) {
     std::vector<std::string> out;
@@ -91,7 +82,7 @@ inline Fields fields(const std::string& text) {
 
 inline void loadCatalog() {
     std::string text;
-    if (!readAll(g_folder + "catalog.txt", text)) return;
+    if (!files::read(g_folder + "catalog.txt", text)) return;
     g_vehicles.clear();
     g_weapons.clear();
     g_places.clear();
@@ -164,7 +155,7 @@ inline void tick() {
     next = now + (g_state.hidden ? 1000 : 150);
 
     std::string text;
-    if (readAll(g_folder + "state.txt", text)) {
+    if (files::read(g_folder + "state.txt", text)) {
         if (text != last) {
             // The first one may be left over from yesterday: its keys and its
             // catalog are good, but only a change means the app is open.
@@ -193,24 +184,19 @@ inline void tick() {
     const std::string path = g_folder + "request.txt";
     Request& r = g_requests.front();
     if (r.wroteAt == 0) {
-        const std::string tmp = path + ".tmp";
-        FILE* f = fopen(tmp.c_str(), "wb");
-        if (!f) {
+        if (!files::write(path, r.text)) {
             g_requests.clear();
             g_unanswered = true;
             return;
         }
-        fwrite(r.text.data(), 1, r.text.size(), f);
-        fclose(f);
-        MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
         r.wroteAt = now;
         return;
     }
     std::string left;
-    if (!readAll(path, left)) {  // taken
+    if (!files::read(path, left)) {  // taken
         g_requests.pop_front();
     } else if (now - r.wroteAt > 6000) {
-        remove(path.c_str());
+        files::remove(path);
         g_requests.clear();
         g_unanswered = true;
     }

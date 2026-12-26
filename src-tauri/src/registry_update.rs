@@ -7,7 +7,7 @@
 //! path: "Check for updates" fetches the upstream file, parses it with a
 //! strict parser (anything off-shape fails the check and the app keeps
 //! using the vendored registry), and shows the diff. "Apply" persists the
-//! parsed upstream registry next to the exe with its provenance (source
+//! parsed upstream registry in [`crate::data_home`] with its provenance (source
 //! URL + fetch time); from then on [`crate::settings_ini`] dispatches to
 //! the override instead of the vendored snapshot. Nothing fetched ever
 //! changes what the app writes without the explicit Apply click.
@@ -1317,8 +1317,7 @@ fn changed_fields(before: &SettingRecord, after: &SettingRecord) -> Vec<String> 
 /// `Arc<T>` transparently, so the on-disk shape is unchanged.
 pub type OverrideStore = BTreeMap<String, Arc<RunnerOverride>>;
 
-/// The on-disk file name, next to the exe (same pattern as
-/// [`crate::app_config`]'s `vicebench-config.json`).
+/// The on-disk file name, in [`crate::data_home`].
 const OVERRIDE_FILE: &str = "registry-overrides.json";
 
 /// Test-only override for [`override_path`], set once per test binary by
@@ -1332,20 +1331,13 @@ pub(crate) fn set_test_override_path(path: PathBuf) {
     let _ = TEST_OVERRIDE_PATH.set(path);
 }
 
-/// The override file's path: next to the exe, falling back to the cwd
-/// (same derivation as [`crate::app_config::AppConfig::config_path`]).
+/// The override file's path.
 fn override_path() -> PathBuf {
     #[cfg(test)]
     if let Some(p) = TEST_OVERRIDE_PATH.get() {
         return p.clone();
     }
-    match std::env::current_exe() {
-        Ok(exe) => exe
-            .parent()
-            .map(|p| p.join(OVERRIDE_FILE))
-            .unwrap_or_else(|| PathBuf::from(OVERRIDE_FILE)),
-        Err(_) => PathBuf::from(OVERRIDE_FILE),
-    }
+    crate::data_home::dir().join(OVERRIDE_FILE)
 }
 
 /// Reads the persisted override store. A missing file is an empty store

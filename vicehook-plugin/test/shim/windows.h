@@ -29,7 +29,9 @@ struct RECT {
 #define DLL_PROCESS_ATTACH 1
 #define DLL_PROCESS_DETACH 0
 #define MOVEFILE_REPLACE_EXISTING 1
+#define CP_ACP 0
 #define CP_UTF8 65001
+#define MB_ERR_INVALID_CHARS 8
 
 #define VK_BACK 0x08
 #define VK_TAB 0x09
@@ -71,13 +73,16 @@ struct RECT {
 
 ULONGLONG GetTickCount64();
 SHORT GetAsyncKeyState(int key);
-DWORD GetModuleFileNameA(HMODULE module, char* out, DWORD size);
 HMODULE GetModuleHandleW(const wchar_t* name);
 FARPROC GetProcAddress(HMODULE module, const char* name);
 BOOL DisableThreadLibraryCalls(HMODULE module);
-BOOL MoveFileExA(const char* from, const char* to, DWORD flags);
+BOOL MoveFileExW(const wchar_t* from, const wchar_t* to, DWORD flags);
+FILE* _wfopen(const wchar_t* path, const wchar_t* mode);
+int _wremove(const wchar_t* path);
+void Sleep(DWORD ms);
 void OutputDebugStringA(const char* text);
 DWORD GetModuleFileNameW(HMODULE module, wchar_t* out, DWORD size);
+int MultiByteToWideChar(unsigned page, DWORD flags, const char* in, int length, wchar_t* out, int size);
 int WideCharToMultiByte(unsigned page, DWORD flags, const wchar_t* in, int length, char* out, int size, const char*, BOOL*);
 HWND GetForegroundWindow();
 DWORD GetWindowThreadProcessId(HWND window, DWORD* process);

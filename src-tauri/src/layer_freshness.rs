@@ -273,7 +273,7 @@ fn is_builtin(runner: LayerId) -> bool {
 
 /// Applies one built-in layer's upstream registry without review (the opt-in
 /// auto-apply path): builds the same [`registry_update::PendingCheck`] the
-/// manual apply consumes and persists it next to the exe, returning the new
+/// manual apply consumes and persists it, returning the new
 /// override store for the caller to swap in. The disk write is real I/O, so the
 /// caller runs this off any lock; a failure is logged, not propagated.
 fn auto_apply(

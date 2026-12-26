@@ -28,7 +28,9 @@
 //   6. (only when an installer path is given) the NSIS installer runs silently
 //      into a temp dir, places vicebench.exe, its uninstaller removes the
 //      binary again, and the temp dir is cleaned up
-//   7. the process and anything it spawned are killed and confirmed gone
+//   7. from Program Files, where the .msi installs, it keeps its files in the
+//      user's own folder and brings along what an older version left beside it
+//   8. the process and anything it spawned are killed and confirmed gone
 //
 // The probes shell out to PowerShell (Get-Process, UIAutomationClient), which
 // is present on every Windows this repo targets — no npm packages, no Chrome.
@@ -277,6 +279,49 @@ async function installerCheck(installer) {
   }
 }
 
+// VIceBench in Program Files, with the settings and a scene of an older version
+// beside it. They have to turn up in the user's folder, and nothing may change
+// where they were. Returns { ok, detail }.
+async function programFilesCheck(exe) {
+  const dir = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', `VIceBench smoke ${process.pid}`);
+  const local = fs.mkdtempSync(path.join(os.tmpdir(), 'vicebench Имя '));
+  const list = (from) => fs.readdirSync(from, { recursive: true }).map(String).sort().join('\n');
+  let pid;
+  try {
+    fs.mkdirSync(path.join(dir, 'scenes'), { recursive: true });
+    fs.copyFileSync(exe, path.join(dir, 'vicebench.exe'));
+    fs.writeFileSync(path.join(dir, 'vicebench-config.json'), JSON.stringify({ benchmark_duration_s: 123 }));
+    fs.writeFileSync(path.join(dir, 'scenes', 'Старая сцена.json'), '{}');
+    const before = list(dir);
+    const child = spawn(path.join(dir, 'vicebench.exe'), [], { stdio: 'ignore', env: { ...process.env, LOCALAPPDATA: local } });
+    child.on('error', () => {});
+    pid = child.pid;
+    if (pid === undefined) return { ok: false, detail: "VIceBench didn't start from Program Files" };
+    const { result } = await probe(pid);
+    if (result !== 'WINDOW') return { ok: false, detail: `VIceBench in Program Files opened no window (${result})` };
+    await killAndConfirm(pid);
+    const home = path.join(local, 'VIceBench');
+    const config = path.join(home, 'vicebench-config.json');
+    if (!fs.existsSync(config) || !/"benchmark_duration_s": *123\b/.test(fs.readFileSync(config, 'utf8'))) {
+      return { ok: false, detail: `the old settings didn't come along to ${home}` };
+    }
+    if (!fs.existsSync(path.join(home, 'scenes', 'Старая сцена.json'))) {
+      return { ok: false, detail: `the old scene didn't come along to ${home}` };
+    }
+    if (list(dir) !== before) return { ok: false, detail: `VIceBench wrote in Program Files:\n${list(dir)}` };
+    return { ok: true, detail: 'in Program Files its files go to the user folder, with the old ones brought along' };
+  } finally {
+    if (pid !== undefined) await killAndConfirm(pid);
+    for (const folder of [dir, local]) {
+      try {
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+      } catch {
+        // The webview can hold on to its files for a moment.
+      }
+    }
+  }
+}
+
 // Kill the app and its whole process tree (taskkill /T also reaps any helper
 // processes it spawned), then confirm the pid is actually gone.
 async function killAndConfirm(pid) {
@@ -392,6 +437,17 @@ async function main() {
     if (!gone) {
       failed = true;
       console.error(`smoke: FAIL — pid ${pid} did not die within ${KILL_GRACE_MS / 1000}s.`);
+    }
+  }
+
+  // Needs to be allowed to write in Program Files, as the build machine is.
+  if (!failed && process.env.CI) {
+    const { ok, detail } = await programFilesCheck(exe);
+    if (ok) {
+      console.log(`smoke: OK — ${detail}.`);
+    } else {
+      failed = true;
+      console.error(`smoke: FAIL — ${detail}`);
     }
   }
 

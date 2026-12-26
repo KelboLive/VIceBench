@@ -1084,8 +1084,8 @@ pub fn presentmon_status(
 /// short lock hold, the download + file write runs OFF the lock
 /// (`spawn_blocking`), and the in-flight flag gates benchmark starts for the
 /// whole install window. Unlike the companion plugins and Kerosene, this
-/// install has no game folder to find — PresentMon lives beside VIceBench
-/// itself, not inside the game's mods folder.
+/// install has no game folder to find — PresentMon lives with VIceBench's
+/// own files, not inside the game's mods folder.
 #[tauri::command]
 pub async fn install_presentmon(app: State<'_, SharedApp>) -> Result<AppState, String> {
     // Phase 1 (locked): busy gate only — there's no game folder to detect.
@@ -1216,7 +1216,7 @@ pub async fn check_registry_update(
 }
 
 /// Applies the checked upstream registry for the active runner: persists it
-/// next to the exe (with its provenance) and swaps the in-memory override
+/// (with its provenance) and swaps the in-memory override
 /// store, so the editor's registry — and every key/value validation that goes
 /// through it — now follows upstream. Requires a prior [`check_registry_update`]
 /// for the same runner: apply never re-fetches, so what you reviewed is

@@ -28,9 +28,8 @@ pub const FREECAM_EASE_MAX: f32 = 0.6;
 /// saved before this setting existed behaves identically.
 pub const DEFAULT_FREECAM_EASE: f32 = 0.18;
 
-/// Everything persisted between launches, stored as plain JSON next to
-/// the executable (`vicebench-config.json`) — portable, like the layers
-/// themselves, with nothing written to the registry or `%APPDATA%`.
+/// Everything persisted between launches, stored as plain JSON
+/// (`vicebench-config.json`) in VIceBench's folder (see [`crate::data_home`]).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -404,10 +403,7 @@ impl AppConfig {
         if let Some(path) = test_config_path() {
             return path;
         }
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|p| p.join("vicebench-config.json")))
-            .unwrap_or_else(|| PathBuf::from("vicebench-config.json"))
+        crate::data_home::dir().join("vicebench-config.json")
     }
 
     /// Loads the config, returning it plus an optional warning for the case
@@ -752,10 +748,7 @@ impl AppConfig {
         if p.is_absolute() {
             p.to_path_buf()
         } else {
-            std::env::current_exe()
-                .ok()
-                .and_then(|e| e.parent().map(|d| d.join(p)))
-                .unwrap_or_else(|| p.to_path_buf())
+            crate::data_home::dir().join(p)
         }
     }
 

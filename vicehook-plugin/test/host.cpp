@@ -263,7 +263,8 @@ void reset() {
     g.player.at = {0, 0, 1, 0};
     g.ground = [](float, float, float* z) { *z = 0; return true; };
     if (!g_folder.empty()) std::filesystem::remove_all(g_folder);
-    char name[] = "/tmp/vicebench-plugin-XXXXXX";
+    // Not everybody's folders are in English.
+    char name[] = "/tmp/vicebench-Игры-東京-🌴-XXXXXX";
     g_folder = std::string(mkdtemp(name)) + "/";
 }
 void attach() { DllMain(reinterpret_cast<HMODULE>(1), DLL_PROCESS_ATTACH, nullptr); }
@@ -344,22 +345,51 @@ float letters(const char* text, int font) {
 using namespace host;
 ULONGLONG GetTickCount64() { return g.now; }
 SHORT GetAsyncKeyState(int key) { return g.keys[key] ? static_cast<SHORT>(0x8000) : 0; }
-DWORD GetModuleFileNameA(HMODULE, char* out, DWORD size) {
-    return static_cast<DWORD>(snprintf(out, size, "%sViceBenchNatives.asi", g_folder.c_str()));
+// Windows' own path functions, for a system whose paths are UTF-8.
+namespace {
+std::wstring widen(const std::string& in) {
+    std::wstring out;
+    for (size_t i = 0; i < in.size();) {
+        const unsigned char c = in[i];
+        const int more = c < 0x80 ? 0 : c < 0xE0 ? 1 : c < 0xF0 ? 2 : 3;
+        wchar_t letter = more == 0 ? c : c & (0x3F >> more);
+        for (int k = 1; k <= more; ++k) letter = letter << 6 | (in[i + k] & 0x3F);
+        out += letter;
+        i += more + 1;
+    }
+    return out;
 }
+std::string narrow(const std::wstring& in) {
+    std::string out;
+    for (const wchar_t c : in) {
+        if (c < 0x80) out += static_cast<char>(c);
+        else if (c < 0x800) (out += static_cast<char>(0xC0 | c >> 6)) += static_cast<char>(0x80 | (c & 0x3F));
+        else if (c < 0x10000) ((out += static_cast<char>(0xE0 | c >> 12)) += static_cast<char>(0x80 | (c >> 6 & 0x3F))) += static_cast<char>(0x80 | (c & 0x3F));
+        else (((out += static_cast<char>(0xF0 | c >> 18)) += static_cast<char>(0x80 | (c >> 12 & 0x3F))) += static_cast<char>(0x80 | (c >> 6 & 0x3F))) += static_cast<char>(0x80 | (c & 0x3F));
+    }
+    return out;
+}
+}  // namespace
+
 DWORD GetModuleFileNameW(HMODULE, wchar_t* out, DWORD size) {
-    const std::string path = g_folder + "ViceBenchNatives.asi";
-    size_t i = 0;
-    for (; i < path.size() && i + 1 < size; ++i) out[i] = static_cast<wchar_t>(path[i]);
-    out[i] = 0;
-    return static_cast<DWORD>(i);
+    const std::wstring path = widen(g_folder + "ViceBenchNatives.asi");
+    if (path.size() >= size) return size;  // cut short, as Windows does
+    memcpy(out, path.c_str(), (path.size() + 1) * sizeof *out);
+    return static_cast<DWORD>(path.size());
 }
-int WideCharToMultiByte(unsigned, DWORD, const wchar_t* in, int, char* out, int size, const char*, BOOL*) {
-    int i = 0;
-    for (; in[i] && i + 1 < size; ++i) out[i] = static_cast<char>(in[i]);
-    out[i] = 0;
-    return i + 1;
+int MultiByteToWideChar(unsigned, DWORD, const char* in, int length, wchar_t* out, int) {
+    const std::wstring wide = widen(std::string(in, length));
+    if (out) memcpy(out, wide.data(), wide.size() * sizeof *out);
+    return static_cast<int>(wide.size());
 }
+int WideCharToMultiByte(unsigned, DWORD, const wchar_t* in, int length, char* out, int, const char*, BOOL*) {
+    const std::string text = narrow(std::wstring(in, length));
+    if (out) memcpy(out, text.data(), text.size());
+    return static_cast<int>(text.size());
+}
+FILE* _wfopen(const wchar_t* path, const wchar_t* mode) { return fopen(narrow(path).c_str(), narrow(mode).c_str()); }
+int _wremove(const wchar_t* path) { return remove(narrow(path).c_str()); }
+void Sleep(DWORD) {}
 HWND GetForegroundWindow() { return reinterpret_cast<HWND>(1); }
 DWORD GetWindowThreadProcessId(HWND, DWORD* process) { *process = 1; return 1; }
 DWORD GetCurrentProcessId() { return 1; }
@@ -371,7 +401,7 @@ BOOL GetClientRect(HWND, RECT* out) {
 }
 HMODULE GetModuleHandleW(const wchar_t*) { return reinterpret_cast<HMODULE>(1); }
 BOOL DisableThreadLibraryCalls(HMODULE) { return TRUE; }
-BOOL MoveFileExA(const char* from, const char* to, DWORD) { return rename(from, to) == 0; }
+BOOL MoveFileExW(const wchar_t* from, const wchar_t* to, DWORD) { return rename(narrow(from).c_str(), narrow(to).c_str()) == 0; }
 void OutputDebugStringA(const char* text) { fputs(text, stderr); }
 
 void scriptRegister(HMODULE, void (*main)()) {

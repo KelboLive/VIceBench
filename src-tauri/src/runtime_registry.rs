@@ -10,9 +10,7 @@
 //!
 //! 1. **Bundled** — `src-tauri/layers.json`, compiled into the binary via
 //!    `include_str!`: the layers that need nothing beyond a description.
-//! 2. **User override** — a `layers.json` next to the executable (the same
-//!    portable derivation as `vicebench-config.json` and
-//!    `registry-overrides.json`). When present and parseable it *replaces* the
+//! 2. **User override** — a `layers.json` in [`crate::data_home`]. When present and parseable it *replaces* the
 //!    bundled list; when absent the bundled list is what ships.
 //!
 //! A loaded layer becomes a fully-formed [`crate::runner::LayerDescriptor`]
@@ -41,7 +39,7 @@ use crate::runner::{LaunchSpec, LayerDescriptor, LayerId, MarkerSpec, SettingsLa
 /// The bundled layer list, compiled into the binary.
 const BUNDLED_LAYERS_JSON: &str = include_str!("../layers.json");
 
-/// The user override file's name, next to the exe.
+/// The user override file's name.
 const OVERRIDE_FILE: &str = "layers.json";
 
 /// The loaded runtime layers, as leaked `'static` descriptors (see
@@ -58,16 +56,9 @@ static RUNTIME: std::sync::Mutex<Vec<&'static LayerDescriptor>> = std::sync::Mut
 /// bundled list is empty and there is no override file).
 static PENDING_WARNINGS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-/// The override file's path: next to the exe, falling back to the cwd (same
-/// derivation as [`crate::app_config::AppConfig::config_path`]).
+/// The override file's path.
 fn override_path() -> PathBuf {
-    match std::env::current_exe() {
-        Ok(exe) => exe
-            .parent()
-            .map(|p| p.join(OVERRIDE_FILE))
-            .unwrap_or_else(|| PathBuf::from(OVERRIDE_FILE)),
-        Err(_) => PathBuf::from(OVERRIDE_FILE),
-    }
+    crate::data_home::dir().join(OVERRIDE_FILE)
 }
 
 /// Loads the bundled list and the optional override into [`RUNTIME`], and
