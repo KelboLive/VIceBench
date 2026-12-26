@@ -49,7 +49,8 @@ If yours isn't found, choose its folder under **App settings → Game and plugin
   they used to run it from `bin`. larp-more-better does since 0.9. VIceBench finds both kinds, for any layer. After
   an update to a native build the plugins have to be installed again, because it doesn't read the old folder;
   VIceBench asks you to. Give the two different names under **Build**: they aren't the same thing to measure.
-  Whether Kerosene and the plugins work in a native build is up to that build.
+  A native build loads what's in its `mods` folder by itself. It can't start with Kerosene's `xinput1_4.dll`
+  beside its program, so VIceBench leaves that out there and renames one it finds to `xinput1_4.dll.off`.
 - **Darner** goes in the game's own folder, the one with `shaders.rpf` in it. It has no launcher, so
   VIceBench starts it as a double-click would. If you start it some other way, do that once while VIceBench
   is open: it remembers how. Things you set for one window only, like `DARNER_UPSCALER`, aren't remembered,

@@ -321,7 +321,17 @@ fn is_darners_own(mods_dir: &Path) -> bool {
 
 /// Whether mods in this folder load without Kerosene's loader.
 pub(crate) fn needs_no_loader(mods_dir: &Path) -> bool {
-    loads_itself(mods_dir).is_some()
+    loads_itself(mods_dir).is_some() || is_native_builds(mods_dir)
+}
+
+/// Whether this is the `mods` folder of a native build. It loads them by itself,
+/// once it has checked its own changes to the game. Kerosene's loader is earlier:
+/// ViceHook has changed the same places by then, and the game quits.
+pub(crate) fn is_native_builds(mods_dir: &Path) -> bool {
+    mods_dir.ends_with("mods")
+        && mods_dir
+            .parent()
+            .is_some_and(|root| LayerId::all().into_iter().any(|l| l.is_native(root)))
 }
 
 /// Switches loading mods on, for a layer that leaves it off until it's told to.

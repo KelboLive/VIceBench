@@ -123,9 +123,23 @@ pub(crate) fn gets_loaded(mods_dir: &Path) -> bool {
     let Some(loader) = loader_dir(mods_dir) else {
         return false;
     };
+    if in_the_way(mods_dir).is_some() {
+        return false;
+    }
     plugin_install::has_vise(&loader)
         || (mods_dir.join("ViceHook.dll").is_file()
             && (plugin_install::needs_no_loader(mods_dir) || loader.join(KEROSENE_DLL).is_file()))
+}
+
+/// Kerosene's loader beside a native build, which can't start with it there (see
+/// [`plugin_install::is_native_builds`]). VISE's file of the same name is its own.
+fn in_the_way(mods_dir: &Path) -> Option<PathBuf> {
+    let beside = mods_dir.parent()?;
+    let loader = beside.join(KEROSENE_DLL);
+    (plugin_install::is_native_builds(mods_dir)
+        && loader.is_file()
+        && !plugin_install::has_vise(beside))
+    .then_some(loader)
 }
 
 /// What a successful install did, for the command to notify.
@@ -172,6 +186,7 @@ pub fn install(mods_dir: &Path) -> Result<KeroseneInstallOutcome, String> {
         Brings::Everything
     };
     extract(&bytes, mods_dir, &dll_dir, brings)?;
+    set_loader_aside(mods_dir)?;
     plugin_install::switch_mods_on(mods_dir)?;
     if brings == Brings::NoLoader {
         return Ok(KeroseneInstallOutcome {
@@ -197,6 +212,15 @@ pub fn install(mods_dir: &Path) -> Result<KeroseneInstallOutcome, String> {
             dll_dir.join(KEROSENE_DLL).display()
         ),
     })
+}
+
+/// Takes a loader a native build can't start with out of use, by name.
+fn set_loader_aside(mods_dir: &Path) -> Result<(), String> {
+    let Some(loader) = in_the_way(mods_dir) else {
+        return Ok(());
+    };
+    std::fs::rename(&loader, loader.with_extension("dll.off"))
+        .map_err(|e| format!("Couldn't take {} out of use: {e}", loader.display()))
 }
 
 /// What an install puts in place. The `mods` folder is the same in both of
@@ -437,6 +461,16 @@ mod tests {
         let sign = dir.path().join("larp_runtime.dll");
         std::fs::write(&sign, b"").unwrap();
         assert_eq!(loader_dir(&mods), Some(dir.path().to_path_buf()));
+        // It loads them by itself, and doesn't start with the loader there.
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(mods.join("ViceHook.dll"), b"").unwrap();
+        assert!(gets_loaded(&mods));
+        std::fs::write(dir.path().join(KEROSENE_DLL), b"").unwrap();
+        assert!(!gets_loaded(&mods));
+        set_loader_aside(&mods).unwrap();
+        assert!(gets_loaded(&mods));
+        assert!(dir.path().join("xinput1_4.dll.off").is_file());
+        std::fs::remove_dir_all(&mods).unwrap();
         std::fs::remove_file(sign).unwrap();
 
         std::fs::write(bin.join(KEROSENE_DLL), b"ANOTHER MOD").unwrap();
