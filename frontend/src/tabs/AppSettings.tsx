@@ -182,6 +182,8 @@ export function AppSettings() {
 
   const layerRoots = state && JSON.stringify(state.config.layer_roots);
   const setupWaiting = state?.setup_waiting ?? false;
+  const activeLayer = state?.runner.auto ?? null;
+  const pluginTrouble = state?.plugin_need?.trouble ?? null;
   useEffect(() => {
     if (layerRoots === null) return;
     refreshPluginStatus();
@@ -196,6 +198,9 @@ export function AppSettings() {
     // The folder was found, or an install that waited for the game is done.
     layerRoots,
     setupWaiting,
+    // Another layer, or an install from the notice at the top.
+    activeLayer,
+    pluginTrouble,
   ]);
 
   // GPU adapter list for the VRAM adapter picker (loaded once).

@@ -2,7 +2,7 @@ name: Publish settings-registry feed
 
 # Scheduled publisher for the ViceBench settings-registry feed
 # (KelboLive/vicebench-feed): fetches each layer's upstream settings.rs with
-# the app's own strict fetch + parse path (src-tauri/src/bin/feed_publish.rs,
+# the app's own strict fetch + parse path (src-tauri/examples/feed_publish.rs,
 # which reuses registry_update::fetch_upstream/parse_settings verbatim),
 # normalizes the parsed registry into one JSON per layer plus an index, and
 # pushes the result to the feed repo. The app reads the feed first and falls
@@ -65,7 +65,7 @@ jobs:
 
       - name: Build the feed publisher
         working-directory: src-tauri
-        run: cargo build --locked --release --bin feed_publish
+        run: cargo build --locked --release --example feed_publish
 
       - name: Publish the feed
         env:
@@ -78,7 +78,7 @@ jobs:
           # byte-identical comparison between runs (no autocrlf translation).
           git -C feed config core.autocrlf false
           # Publish into the clone (the publisher creates the dir if missing).
-          ./src-tauri/target/release/feed_publish.exe feed
+          ./src-tauri/target/release/examples/feed_publish.exe feed
           # The publisher writes each layer JSON before the index, so a mid-run
           # failure leaves the layer files updated with a stale index — which the
           # commit below would happily push as green. pwsh doesn't stop on a

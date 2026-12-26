@@ -18,6 +18,15 @@ every release is tagged `vX.Y.Z` and published on
   settings list comes from the new project. A folder with the last VODKA in it still works, and your scenes and past
   runs carry on.
 
+### Fixed
+
+- **Spawning a vehicle works when ViceHook runs copies of the plugins**, and the folder of those copies no longer stays in
+  your settings after the game closes.
+- Picking a layer VIceBench hasn't found yet searches for it at once, instead of after up to two minutes, and goes with
+  the Darner beside the game instead of one left in Downloads.
+- App settings shows the plugins as installed right after they are.
+- The installer no longer brings a maintainer's tool, `feed_publish.exe`.
+
 ## [0.19.0] - 2026-12-25
 
 The scene release. Scenes are files you can send: **Share…** copies one as a `.vicescene` file you paste into Discord or an email, and whoever gets it sees where it goes on the map and what it needs before adding it. Planning a route on the map is the way most scenes are made now — in the app and inside the game, with Drive, Walk or Fly, tried once before saving. The camera flies like a drone: through every stop without a corner, gently off and to rest, leaning into its turns. Routes follow the real streets — 480 km traced from the full-size map — and drives keep moving instead of braking at every point.

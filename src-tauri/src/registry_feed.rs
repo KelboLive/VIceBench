@@ -2,7 +2,7 @@
 //! upstream registry.
 //!
 //! A scheduled CI job in ViceBench (`.github/workflows/publish-feed.yml`) runs
-//! `src/bin/feed_publish.rs`, which fetches each built-in layer's upstream
+//! `examples/feed_publish.rs`, which fetches each built-in layer's upstream
 //! `settings.rs` with the app's own strict fetch + parse path
 //! ([`crate::registry_update`]) and publishes one normalized JSON per layer
 //! plus an index to the public feed repo ([`FEED_REPO`]). This module is the
