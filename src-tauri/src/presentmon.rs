@@ -284,11 +284,23 @@ impl PresentMonSession {
     /// The last thing PresentMon had to say for itself, such as "access denied".
     pub fn last_words(&self) -> Option<String> {
         let text = std::fs::read(errors_path(&self.out_path)).ok()?;
-        String::from_utf8_lossy(&text)
+        text_of(&text)
             .lines()
             .map(str::trim)
             .rfind(|line| !line.is_empty())
             .map(str::to_string)
+    }
+}
+
+/// What PresentMon wrote. Into a file it's UTF-16, and into a pipe it isn't.
+fn text_of(bytes: &[u8]) -> String {
+    match bytes.strip_prefix(&[0xff, 0xfe]) {
+        Some(wide) => {
+            let (letters, _) = wide.as_chunks::<2>();
+            let letters: Vec<u16> = letters.iter().copied().map(u16::from_le_bytes).collect();
+            String::from_utf16_lossy(&letters)
+        }
+        None => String::from_utf8_lossy(bytes).into_owned(),
     }
 }
 
@@ -330,7 +342,7 @@ pub fn try_out(exe: &std::path::Path) -> Trial {
         std::thread::spawn(move || {
             let mut text = Vec::new();
             let _ = said.read_to_end(&mut text);
-            String::from_utf8_lossy(&text).into_owned()
+            text_of(&text)
         })
     });
     let started = std::time::Instant::now();
@@ -361,8 +373,13 @@ fn why_it_failed(said: &str, status: &str) -> Trial {
     if lower.contains("access denied") || lower.contains("performance log users") {
         return Trial::Refused;
     }
-    let first = said.lines().map(str::trim).find(|line| !line.is_empty());
-    Trial::Failed(first.unwrap_or(status).to_string())
+    // It can warn about something else first.
+    let mut lines = said.lines().map(str::trim).filter(|line| !line.is_empty());
+    let why = lines
+        .clone()
+        .find(|line| line.starts_with("error"))
+        .or_else(|| lines.next());
+    Trial::Failed(why.unwrap_or(status).to_string())
 }
 
 /// Deletes what sessions of a VIceBench that was killed left behind. One still
@@ -670,7 +687,7 @@ mod tests {
         }
         assert_eq!(
             why_it_failed(
-                "\r\nerror: unrecognized option '--timed'\r\nusage:\r\n",
+                "warning: something\r\nerror: unrecognized option '--timed'\r\nusage:\r\n",
                 "x"
             ),
             Trial::Failed("error: unrecognized option '--timed'".to_string())
@@ -679,6 +696,10 @@ mod tests {
             why_it_failed("", "exit code: 5"),
             Trial::Failed("exit code: 5".to_string())
         );
+        let wide = [0xff, 0xfe, b'n', 0, b'o', 0, 0x1f, 0x04];
+        assert_eq!(text_of(&wide), "noП");
+        assert_eq!(text_of("noП".as_bytes()), "noП");
+        assert_eq!(text_of(&[0xff, 0xfe, b'n']), "");
         let gone = std::path::Path::new("no-such-folder").join("PresentMon.exe");
         assert!(matches!(try_out(&gone), Trial::Failed(_)));
     }
@@ -713,7 +734,7 @@ mod tests {
         while !said.is_file() && began.elapsed().as_secs() < 20 {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        let said = std::fs::read_to_string(&said).unwrap_or_default();
+        let said = text_of(&std::fs::read(&said).unwrap_or_default());
         assert_eq!(why_it_failed(&said, "nothing"), Trial::Refused, "{said}");
     }
 }
