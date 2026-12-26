@@ -5,18 +5,30 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
-## [Unreleased]
+## [0.20.0] - 2026-12-26
+
+The layers release. Darner is built in, VODKA Continued takes over from VODKA, and the new native builds are recognised for every layer. VIceBench finds more by itself, says when a layer needs its plugins again, and can check your whole setup and fix what's wrong. **Both plugins changed**: after updating, close the game and use **Install everything** in App settings.
 
 ### Added
 
 - **Darner is built in.** VIceBench finds it by itself, checks its folder, and starts it for a run. Start the
   game with it once while VIceBench is open: it remembers how. Game settings has menus for the
   settings Darner describes in its own file.
-- **VIceBench says when a layer needs its plugins again**, and installs them with one click: after a change of layer, when
-  part of Kerosene is missing, when they're from another version, or when Darner would load two sets of them.
 - **VODKA Continued takes over from VODKA**, which was shut down. Its new program and launcher are recognised, and its
   settings list comes from the new project. A folder with the last VODKA in it still works, and your scenes and past
   runs carry on.
+- **Native builds are recognised, whichever layer they're from.** Layers are starting to ship the game as a program of its own.
+  VIceBench recognises one by its files, puts the plugins in the `mods` folder it reads, and leaves out Kerosene's
+  loader, which can stop such a build from starting. Tried with larp-more-better 0.9.1.
+- **Check my setup** (App settings, Troubleshooting) tries out what a benchmark needs: the layer, the game's settings,
+  the plugins, saving, frame times and the graphics card. It says in plain words what's wrong, with a button that
+  fixes it.
+- **Every PC can record exact frame times.** Windows only lets some accounts do that. **Allow it** gives yours the
+  right; it counts after signing out and in again.
+- **Report a problem** puts versions, the check, logs and settings in one text, without your Windows name or your
+  PC's. You see it first, and one click copies it and opens an issue on GitHub. Nothing is sent by itself.
+- **VIceBench says when a layer needs its plugins again**, and installs them with one click: after a change of layer, when
+  part of Kerosene is missing, when they're from another version, or when Darner would load two sets of them.
 
 ### Improved
 
@@ -24,15 +36,29 @@ every release is tagged `vX.Y.Z` and published on
   and **Plan a route** is under Travel as well. **Save start point** is now **Set camera route start**: it never
   applied to other scenes, as it used to say. An orbit's pace, the vehicle, weapon and camera tilt have
   plainer names, and the menu says when it isn't connected to VIceBench. Its mouse pointer is about as large as Windows' own.
+- **VIceBench does less during a run**: fewer looks at what's running, and nothing is sent again that didn't change.
+- **A long history opens faster**, and a finished run no longer has all the others read again.
+- **The guides are rewritten**: a short README, and one page for how everything works.
 
 ### Fixed
 
-- **Spawning a vehicle works when ViceHook runs copies of the plugins**, and the folder of those copies no longer stays in
-  your settings after the game closes.
+- **Settings, scenes and results are saved on every PC.** Installed in Program Files, VIceBench could save nothing with a
+  normal Windows account. It uses your own app data folder then, and brings along what an older version left.
+- **Both plugins work from a folder with any name**, also in other alphabets and with very long paths.
+- **The in-game menu stays connected when ViceHook runs copies of the plugins**, and spawning a vehicle works then too.
+  The folder of those copies no longer stays in your settings after the game closes.
+- No more stripes in the dark background behind the in-game menu.
+- The overlay graph compares runs from each one's own start, and the frame graph's times are right at any sampling rate.
+- **Look for new runs** in History reads the folder again.
 - Picking a layer VIceBench hasn't found yet searches for it at once, instead of after up to two minutes, and goes with
   the Darner beside the game instead of one left in Downloads.
 - App settings shows the plugins as installed right after they are.
 - The installer no longer brings a maintainer's tool, `feed_publish.exe`.
+
+### Known issue
+
+- In a native build with frame generation on, the game can look choppy while the in-game menu is
+  open. Close the menu before a benchmark.
 
 ## [0.19.0] - 2026-12-25
 
