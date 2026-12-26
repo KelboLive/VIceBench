@@ -1,7 +1,7 @@
 //! Per-install persistence for the location catalog's promotion state: which
 //! bundled [`crate::location_catalog`] rows have earned ViceBench's own
 //! `Confirmed` status, as opposed to the default `Approximate` every row
-//! starts at. Stored as plain JSON next to the executable
+//! starts at. Stored as plain JSON
 //! (`vicebench-confirmed-locations.json`), same atomic-write convention as
 //! [`crate::app_config::AppConfig`] — but a separate file and a separate
 //! struct, not a new field on `AppConfig`: the bundled catalog is static,
@@ -82,13 +82,7 @@ impl ConfirmedLocations {
         if let Some(path) = TEST_STORE_PATH.get().cloned() {
             return path;
         }
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| {
-                p.parent()
-                    .map(|p| p.join("vicebench-confirmed-locations.json"))
-            })
-            .unwrap_or_else(|| PathBuf::from("vicebench-confirmed-locations.json"))
+        crate::data_home::dir().join("vicebench-confirmed-locations.json")
     }
 
     /// Loads the store, defaulting to empty on a missing file OR a corrupt

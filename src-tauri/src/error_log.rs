@@ -8,10 +8,8 @@
 //! `Err(_)` was the same story. Nothing survived the fade, and a panic left no
 //! trace at all. This module fixes that:
 //!
-//! - [`record`] appends one line to a running log file next to the executable
-//!   (`vicebench-error-log.txt`, mirroring the portable
-//!   [`crate::app_config::AppConfig`] convention — nothing in the registry or
-//!   `%APPDATA%`). The file is the single source of truth: it survives a crash
+//! - [`record`] appends one line to a running log file
+//!   (`vicebench-error-log.txt` in [`crate::data_home`]). The file is the single source of truth: it survives a crash
 //!   or a restart, so an export made after a crash-and-relaunch still contains
 //!   what went wrong before the restart.
 //! - [`record_panic`] is wired into a `std::panic` hook (see `main.rs`) so a
@@ -96,8 +94,8 @@ pub(crate) fn set_test_log_path(path: PathBuf) {
     *TEST_LOG_PATH.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
 }
 
-/// The running log file: `vicebench-error-log.txt` next to the executable, the
-/// same portable location as `vicebench-config.json`. Isolated to a temp path
+/// The running log file: `vicebench-error-log.txt`, beside
+/// `vicebench-config.json`. Isolated to a temp path
 /// under test (see [`set_test_log_path`]).
 fn log_file_path() -> PathBuf {
     #[cfg(test)]
@@ -114,10 +112,7 @@ fn log_file_path() -> PathBuf {
     }
     #[cfg(not(test))]
     {
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|p| p.join("vicebench-error-log.txt")))
-            .unwrap_or_else(|| PathBuf::from("vicebench-error-log.txt"))
+        crate::data_home::dir().join("vicebench-error-log.txt")
     }
 }
 

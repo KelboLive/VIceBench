@@ -34,11 +34,15 @@
 #include <time.h>
 #include <windows.h>
 
+#include <string>
+
+#include "../vicehook-plugin/files.h"
+
 namespace {
 const KeroseneApiV1* g_api = nullptr;
 bool g_enabled = true;
 double g_sinceWrite = 0;
-char g_dataDir[512] = "";
+std::string g_dataDir;  // UTF-8, with a slash at the end
 int g_writeCount = 0;
 bool g_lastOk = false;
 
@@ -56,47 +60,34 @@ constexpr double kWriteIntervalSeconds = 0.25;
 struct SpawnJob {
     uint64_t modelKey;
     float x, y, z, heading;
-    char resultPath[600];
 };
 
+// One of this addon's files, in the folder Kerosene gives it.
+std::string fileCalled(const char* name) { return g_dataDir + name; }
+
 void writePositionFile() {
-    if (g_dataDir[0] == '\0') return;
+    if (g_dataDir.empty()) return;
 
     float at[4] = {0, 0, 0, 0};
     const bool ok = g_api->get_player_position(g_api->context, at) == KEROSENE_OK;
     g_lastOk = ok;
 
-    char tmpPath[600], finalPath[600];
-    snprintf(tmpPath, sizeof tmpPath, "%sposition.json.tmp", g_dataDir);
-    snprintf(finalPath, sizeof finalPath, "%sposition.json", g_dataDir);
-
-    FILE* f = fopen(tmpPath, "wb");
-    if (!f) return;
+    char text[256];
     if (ok) {
-        fprintf(f, "{\"valid\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f,\"write_count\":%d}\n",
-                at[0], at[1], at[2], at[3], g_writeCount);
+        snprintf(text, sizeof text, "{\"valid\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f,\"write_count\":%d}\n",
+                 at[0], at[1], at[2], at[3], g_writeCount);
     } else {
         // No player ped yet -- a loading screen, or between sessions.
-        fprintf(f, "{\"valid\":false,\"write_count\":%d}\n", g_writeCount);
+        snprintf(text, sizeof text, "{\"valid\":false,\"write_count\":%d}\n", g_writeCount);
     }
-    fclose(f);
-
-    // Replace, not just write: vicebench polls this file from another
-    // process, and should never be able to read a half-written one.
-    MoveFileExA(tmpPath, finalPath, MOVEFILE_REPLACE_EXISTING);
-    ++g_writeCount;
+    if (files::write(fileCalled("position.json"), text)) ++g_writeCount;
 }
 
 void writeLastSpawnFile() {
-    if (g_dataDir[0] == '\0') return;
-    char tmpPath[620], finalPath[620];
-    snprintf(tmpPath, sizeof tmpPath, "%slast_spawn.json.tmp", g_dataDir);
-    snprintf(finalPath, sizeof finalPath, "%slast_spawn.json", g_dataDir);
-    FILE* f = fopen(tmpPath, "wb");
-    if (!f) return;
-    fprintf(f, "{\"vehicle_model_key\":%llu}\n", static_cast<unsigned long long>(g_lastVehicleModelKey));
-    fclose(f);
-    MoveFileExA(tmpPath, finalPath, MOVEFILE_REPLACE_EXISTING);
+    if (g_dataDir.empty()) return;
+    char text[64];
+    snprintf(text, sizeof text, "{\"vehicle_model_key\":%llu}\n", static_cast<unsigned long long>(g_lastVehicleModelKey));
+    files::write(fileCalled("last_spawn.json"), text);
 }
 
 void onEntitySpawned(void*, const KeroEventV1* event) {
@@ -105,25 +96,6 @@ void onEntitySpawned(void*, const KeroEventV1* event) {
     if (spawned->kind != KEROSENE_ENTITY_VEHICLE) return;
     g_lastVehicleModelKey = spawned->model;
     writeLastSpawnFile();
-}
-
-// Reads up to `capacity - 1` bytes (leaving room for the NUL) and returns true
-// when the file was opened and read. Sets `overflow` when the file is larger
-// than the buffer, so the content was truncated mid-way -- for the command JSON
-// that would parse as garbage (a half-field or a wrong number) rather than fail,
-// so the caller must treat an overflow as "command too large" instead of
-// silently misparsing. The current writer emits a tiny fixed-shape command, far
-// under the cap; this is belt-and-braces so a future larger command can't be
-// silently corrupted. Returns false only when the file can't be opened (no
-// command waiting).
-bool readFileToBuffer(const char* path, char* out, size_t capacity, bool& overflow) {
-    FILE* f = fopen(path, "rb");
-    if (!f) return false;
-    const size_t n = fread(out, 1, capacity - 1, f);
-    overflow = fgetc(f) != EOF;  // one more byte exists?
-    fclose(f);
-    out[n] = '\0';
-    return true;
 }
 
 // A tiny, deliberately narrow field reader for this addon's own flat command
@@ -167,40 +139,32 @@ bool readFloatField(const char* json, const char* key, float& out) {
 // current messages are fixed strings with none of these, but the result file is
 // read by vicebench's JSON parser, so an unescaped quote or backslash in a
 // future message would corrupt it -- escape at the source so it can't happen.
-void writeJsonEscaped(FILE* f, const char* s) {
+std::string jsonEscaped(const char* s) {
+    std::string out;
     for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p; ++p) {
         const unsigned char c = *p;
         switch (c) {
-            case '"': fputs("\\\"", f); break;
-            case '\\': fputs("\\\\", f); break;
-            case '\n': fputs("\\n", f); break;
-            case '\r': fputs("\\r", f); break;
-            case '\t': fputs("\\t", f); break;
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
             default:
-                if (c < 0x20) fprintf(f, "\\u%04x", c);  // other control chars
-                else fputc(c, f);
+                if (c < 0x20) {  // other control chars
+                    char code[8];
+                    snprintf(code, sizeof code, "\\u%04x", c);
+                    out += code;
+                } else {
+                    out += static_cast<char>(c);
+                }
         }
     }
+    return out;
 }
 
-void writeSpawnResult(const char* resultPath, bool ok, const char* message) {
-    char tmpPath[620];
-    snprintf(tmpPath, sizeof tmpPath, "%s.tmp", resultPath);
-    FILE* f = fopen(tmpPath, "wb");
-    if (!f) return;
-    if (ok) {
-        fprintf(f, "{\"ok\":true}\n");
-    } else {
-        fputs("{\"ok\":false,\"message\":\"", f);
-        writeJsonEscaped(f, message);
-        fputs("\"}\n", f);
-    }
-    fclose(f);
-    // Atomic replace (same pattern as the position/last-spawn writes): a
-    // remove()+rename() pair leaves a window where the result file is briefly
-    // absent, so a vicebench poll could miss it; MoveFileEx with REPLACE is a
-    // single atomic swap with no such gap.
-    MoveFileExA(tmpPath, resultPath, MOVEFILE_REPLACE_EXISTING);
+void writeSpawnResult(bool ok, const char* message) {
+    files::write(fileCalled("vicebench-result.json"),
+                 ok ? std::string("{\"ok\":true}\n") : "{\"ok\":false,\"message\":\"" + jsonEscaped(message) + "\"}\n");
 }
 
 // Fire-and-forget acknowledgment: written the moment a spawn command file
@@ -209,17 +173,9 @@ void writeSpawnResult(const char* resultPath, bool ok, const char* message) {
 // means "loaded and saw the command, then got stuck" rather than "never
 // loaded at all". Same atomic tmp+replace pattern as the results.
 void writeAckFile() {
-    if (g_dataDir[0] == '\0') return;
-    char tmpPath[620], finalPath[620];
-    snprintf(tmpPath, sizeof tmpPath, "%svicebench-ack.json.tmp", g_dataDir);
-    snprintf(finalPath, sizeof finalPath, "%svicebench-ack.json", g_dataDir);
-    FILE* f = fopen(tmpPath, "wb");
-    if (!f) return;
-    fprintf(f, "{\"consumed_at\":%lld}\n", static_cast<long long>(time(nullptr)));
-    fclose(f);
-    // Atomic replace, matching the position/last-spawn/result writes (a
-    // remove()+rename() pair would leave a brief absent-file window).
-    MoveFileExA(tmpPath, finalPath, MOVEFILE_REPLACE_EXISTING);
+    char text[64];
+    snprintf(text, sizeof text, "{\"consumed_at\":%lld}\n", static_cast<long long>(time(nullptr)));
+    files::write(fileCalled("vicebench-ack.json"), text);
 }
 
 // Runs on Kerosene's worker fiber via post_job -- spawn_vehicle requires
@@ -234,18 +190,18 @@ void onSpawnJob(void* user) {
     // safe here; report the failure and free the job either way so a job that
     // runs after shutdown can't leak or crash.
     if (g_api == nullptr) {
-        writeSpawnResult(job->resultPath, false, "addon shut down before the spawn ran");
+        writeSpawnResult(false, "addon shut down before the spawn ran");
         delete job;
         return;
     }
     uint64_t handle[2] = {0, 0};
     const int32_t rc = g_api->spawn_vehicle(g_api->context, job->modelKey, job->x, job->y, job->z, job->heading, handle);
     if (rc == KEROSENE_OK) {
-        writeSpawnResult(job->resultPath, true, "");
+        writeSpawnResult(true, "");
     } else {
         char msg[64];
         snprintf(msg, sizeof msg, "spawn_vehicle failed (code %d)", rc);
-        writeSpawnResult(job->resultPath, false, msg);
+        writeSpawnResult(false, msg);
     }
     delete job;
 }
@@ -254,32 +210,19 @@ void onSpawnJob(void* user) {
 // command/result/ack files in its own data folder plus the addon-API calls
 // above -- nothing else on disk, no game files, no other process.
 void pollForSpawnCommand() {
-    if (g_dataDir[0] == '\0' || !KEROSENE_API_HAS(g_api, spawn_vehicle) || !KEROSENE_API_HAS(g_api, post_job)) return;
-    char commandPath[620];
-    snprintf(commandPath, sizeof commandPath, "%svicebench-command.json", g_dataDir);
-    char buf[2048];
-    bool overflow = false;
-    if (!readFileToBuffer(commandPath, buf, sizeof buf, overflow)) return;  // no command waiting
-    remove(commandPath);  // consume it immediately so a stuck job can't be re-run on the next poll
-    writeAckFile();       // consumed -- stamp it before anything else, so a stuck job still has an ack
+    if (g_dataDir.empty() || !KEROSENE_API_HAS(g_api, spawn_vehicle) || !KEROSENE_API_HAS(g_api, post_job)) return;
+    const std::string commandPath = fileCalled("vicebench-command.json");
+    std::string command;
+    if (!files::read(commandPath, command)) return;  // no command waiting
+    files::remove(commandPath);  // consume it immediately so a stuck job can't be re-run on the next poll
+    writeAckFile();              // consumed -- stamp it before anything else, so a stuck job still has an ack
 
-    char resultPath[620];
-    snprintf(resultPath, sizeof resultPath, "%svicebench-result.json", g_dataDir);
-
-    // An over-length command was truncated mid-JSON; parsing it would yield a
-    // half-field or a wrong number. Consume it (done above) and report it as too
-    // large rather than misparsing, so vicebench gets a definite result, not a
-    // timeout against a command that can never be honored.
-    if (overflow) {
-        writeSpawnResult(resultPath, false, "spawn command file too large");
-        return;
-    }
-
+    const char* buf = command.c_str();
     unsigned long long modelKey = 0;
     float x = 0, y = 0, z = 0, heading = 0;
     if (!readUintField(buf, "model_key", modelKey) || !readFloatField(buf, "x", x) || !readFloatField(buf, "y", y) ||
         !readFloatField(buf, "z", z)) {
-        writeSpawnResult(resultPath, false, "spawn_vehicle command needs model_key, x, y, z");
+        writeSpawnResult(false, "spawn_vehicle command needs model_key, x, y, z");
         return;
     }
     readFloatField(buf, "heading", heading);  // optional, defaults to 0
@@ -290,7 +233,6 @@ void pollForSpawnCommand() {
     job->y = y;
     job->z = z;
     job->heading = heading;
-    snprintf(job->resultPath, sizeof job->resultPath, "%s", resultPath);
     // post_job only *schedules* the job -- onSpawnJob (which owns and frees
     // `job`) runs later, on the worker fiber, only if this returns OK. A
     // non-OK return (KEROSENE_QUEUE_FULL and the like) means onSpawnJob
@@ -302,7 +244,7 @@ void pollForSpawnCommand() {
         delete job;
         char msg[64];
         snprintf(msg, sizeof msg, "couldn't queue the spawn (code %d)", rc);
-        writeSpawnResult(resultPath, false, msg);
+        writeSpawnResult(false, msg);
     }
 }
 
@@ -335,7 +277,7 @@ void onStatusText(void*, char* out, uint32_t capacity) {
     else snprintf(out, capacity, "No player ped yet (%d writes)", g_writeCount);
 }
 
-void onFolderText(void*, char* out, uint32_t capacity) { snprintf(out, capacity, "%s", g_dataDir); }
+void onFolderText(void*, char* out, uint32_t capacity) { snprintf(out, capacity, "%s", g_dataDir.c_str()); }
 }  // namespace
 
 extern "C" {
@@ -361,9 +303,9 @@ KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* a
     g_api = api;
     void* c = api->context;
 
-    if (api->get_data_dir(c, g_dataDir, sizeof g_dataDir) != KEROSENE_OK) {
-        g_dataDir[0] = '\0';
-    }
+    // Room for Windows' 260 letters in any alphabet, and for longer paths.
+    char dataDir[4096] = "";
+    if (api->get_data_dir(c, dataDir, sizeof dataDir) == KEROSENE_OK) g_dataDir = dataDir;
 
     const KeroMenu page = api->menu_create(c, "VIceBench Control");
     const KeroItem enabled = api->add_toggle(

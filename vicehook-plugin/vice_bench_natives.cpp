@@ -28,6 +28,7 @@
 #include "main.h"
 #include "natives.h"
 #include "actions.h"
+#include "files.h"
 #include "auto_drive.h"
 #include "auto_walk.h"
 #include "freecam.h"
@@ -102,42 +103,6 @@ void drawToasts() {
 }
 
 
-// GetModuleFileNameA returns the string length written to `path` (excluding
-// the terminator) on success, 0 on failure, and on a too-small buffer returns
-// `capacity` with the buffer truncated but NOT guaranteed null-terminated
-// (pre-Vista behavior; harmless here since MAX_PATH is the buffer size, but
-// cheap to guard anyway). Any of those failure/truncation cases must not
-// fall through to building a path from a garbage or truncated buffer -- an
-// empty folder would make every file this plugin touches resolve against the
-// process's current working directory instead of next to the .asi, which is
-// a silent wrong-location bug, not a crash, so it's worth logging.
-std::string ownFolder() {
-    char path[MAX_PATH] = {};
-    const DWORD len = GetModuleFileNameA(g_module, path, sizeof path);
-    if (len == 0 || len >= sizeof path) {
-        OutputDebugStringA(
-            "ViceBenchNatives: GetModuleFileNameA failed or truncated the module path; "
-            "command/result/ack files will not be found next to the .asi\n");
-        return std::string();
-    }
-    const std::string s(path, len);
-    const size_t slash = s.find_last_of("\\/");
-    return slash == std::string::npos ? std::string() : s.substr(0, slash + 1);
-}
-
-// The same folder in UTF-8, which is what ViceHook's picture and font calls
-// take. fopen wants the other one.
-std::string ownFolderUtf8() {
-    wchar_t path[MAX_PATH] = {};
-    const DWORD len = GetModuleFileNameW(g_module, path, MAX_PATH);
-    if (len == 0 || len >= MAX_PATH) return ownFolder();
-    char out[MAX_PATH * 3] = {};
-    if (WideCharToMultiByte(CP_UTF8, 0, path, -1, out, sizeof out, nullptr, nullptr) == 0) return ownFolder();
-    const std::string s(out);
-    const size_t slash = s.find_last_of("\\/");
-    return slash == std::string::npos ? std::string() : s.substr(0, slash + 1);
-}
-
 // Escape a string for embedding inside a hand-built JSON string literal:
 // `action` (and other fields echoed back into vicebench-result.json) come
 // from the external command file, so a stray quote, backslash, or control
@@ -195,17 +160,6 @@ bool readField(const std::string& json, const char* key, std::string& out) {
     return true;
 }
 
-bool readFile(const std::string& path, std::string& out) {
-    FILE* f = fopen(path.c_str(), "rb");
-    if (!f) return false;
-    char buf[4096];
-    out.clear();
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
-    fclose(f);
-    return true;
-}
-
 // A field that's a number, or `fallback`.
 float numberIn(const std::string& json, const char* key, float fallback = 0.0f) {
     std::string text;
@@ -220,17 +174,6 @@ bool has(const std::string& json, const char* key) {
     return readField(json, key, text);
 }
 
-// Written beside it and then put in its place in one go: the app is waiting for
-// the file, and must never find half of one, or none where one was.
-void writeFile(const std::string& path, const std::string& text) {
-    const std::string tmp = path + ".tmp";
-    FILE* f = fopen(tmp.c_str(), "wb");
-    if (!f) return;
-    fwrite(text.data(), 1, text.size(), f);
-    fclose(f);
-    MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
-}
-
 template <typename... Args>
 std::string print(const char* format, Args... args) {
     std::string out(static_cast<size_t>(snprintf(nullptr, 0, format, args...)), '\0');
@@ -239,7 +182,7 @@ std::string print(const char* format, Args... args) {
 }
 
 void writeResult(const std::string& path, bool ok, const std::string& message) {
-    writeFile(path, print("{\"ok\":%s,\"message\":\"%s\"}\n", ok ? "true" : "false", jsonEscape(message).c_str()));
+    files::write(path, print("{\"ok\":%s,\"message\":\"%s\"}\n", ok ? "true" : "false", jsonEscape(message).c_str()));
 }
 
 // Fire-and-forget acknowledgment: written the instant a command file is
@@ -248,7 +191,7 @@ void writeResult(const std::string& path, bool ok, const std::string& message) {
 // means "loaded and saw the command, then got stuck" rather than "never
 // loaded at all".
 void writeAck(const std::string& path) {
-    writeFile(path, print("{\"consumed_at\":%lld}\n", static_cast<long long>(std::time(nullptr))));
+    files::write(path, print("{\"consumed_at\":%lld}\n", static_cast<long long>(std::time(nullptr))));
 }
 
 void writePositionResult(const std::string& path, float x, float y, float z, float heading, uint64_t vehicle) {
@@ -260,16 +203,16 @@ void writePositionResult(const std::string& path, float x, float y, float z, flo
         const freecam::Pose& cam = freecam::g.now;
         out += print(",\"cam_x\":%.3f,\"cam_y\":%.3f,\"cam_z\":%.3f,\"cam_pitch\":%.3f,\"cam_yaw\":%.3f", cam.at.x, cam.at.y, cam.at.z, cam.pitch, cam.yaw);
     }
-    writeFile(path, out + "}\n");
+    files::write(path, out + "}\n");
 }
 
 void writeLandingResult(const std::string& path, const Vector3& at, float heading, bool water, const std::string& message) {
-    writeFile(path, print("{\"ok\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f,\"water\":%s,\"message\":\"%s\"}\n", at.x, at.y, at.z,
+    files::write(path, print("{\"ok\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f,\"water\":%s,\"message\":\"%s\"}\n", at.x, at.y, at.z,
                           heading, water ? "true" : "false", jsonEscape(message).c_str()));
 }
 
 void writeDriveResult(const std::string& path, bool active, float remaining, const std::string& status) {
-    writeFile(path, print("{\"ok\":true,\"active\":%s,\"remaining\":%.1f,\"status\":\"%s\"}\n", active ? "true" : "false", remaining,
+    files::write(path, print("{\"ok\":true,\"active\":%s,\"remaining\":%.1f,\"status\":\"%s\"}\n", active ? "true" : "false", remaining,
                           jsonEscape(status).c_str()));
 }
 
@@ -368,7 +311,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         actions::setWanted(player, static_cast<int>(numberIn(json, "level")));
         writeResult(resultPath, true, "wanted level set");
     } else if (action == "get_wanted_level") {
-        writeFile(resultPath, print("{\"ok\":true,\"wanted_level\":%d}\n", actions::wanted()));
+        files::write(resultPath, print("{\"ok\":true,\"wanted_level\":%d}\n", actions::wanted()));
     } else if (action == "get_position") {
         // At the wheel it's the vehicle's own position, and which one it is.
         const Entity car = actions::driving(player);
@@ -421,7 +364,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
             writeResult(resultPath, false, "no weapon equipped (or unarmed)");
             return;
         }
-        writeFile(resultPath, print("{\"ok\":true,\"weapon_hash\":%u}\n", static_cast<unsigned>(weaponHash)));
+        files::write(resultPath, print("{\"ok\":true,\"weapon_hash\":%u}\n", static_cast<unsigned>(weaponHash)));
     } else if (action == "give_weapon") {
         std::string hashStr;
         if (!readField(json, "weapon_hash", hashStr)) {
@@ -524,7 +467,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
             float h = 0.0f;
             if (landing::groundAt(x + dx * along, y + dy * along, &h)) top = std::max(top, h);
         }
-        writeFile(resultPath, print("{\"ok\":true,\"z\":%.2f,\"top\":%.2f}\n", z, top));
+        files::write(resultPath, print("{\"ok\":true,\"z\":%.2f,\"top\":%.2f}\n", z, top));
     } else if (action == "freecam_start") {
         fly::leave();  // a preview: flying goes on after it
         if (freecam::active()) {
@@ -599,7 +542,11 @@ void uiMain() {
 }
 
 void commandMain() {
-    const std::string folder = ownFolder();
+    const std::string folder = files::folderOf(g_module);
+    if (folder.empty()) {
+        OutputDebugStringA("ViceBenchNatives: Windows won't say where the plugin is, so it can't find VIceBench's commands\n");
+        return;
+    }
     const std::string commandPath = folder + "vicebench-command.json";
     const std::string resultPath = folder + "vicebench-result.json";
     const std::string ackPath = folder + "vicebench-ack.json";
@@ -614,8 +561,8 @@ void commandMain() {
         if (const ULONGLONG now = GetTickCount64(); now >= nextCheck) {
             nextCheck = now + kCommandCheckMs;
             std::string json;
-            if (readFile(commandPath, json)) {
-                remove(commandPath.c_str());
+            if (files::read(commandPath, json)) {
+                files::remove(commandPath);
                 writeAck(ackPath);  // consumed -- stamp it before running, so a stuck command still has an ack
                 runCommand(json, resultPath);
             }
@@ -629,8 +576,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_module = module;
         DisableThreadLibraryCalls(module);
-        hudlink::g_folder = ownFolder() + "vicebench-hud\\";
-        draw::g_folder = ownFolderUtf8() + "vicebench-hud\\";
+        hudlink::g_folder = draw::g_folder = files::folderOf(module) + "vicebench-hud\\";
         scriptRegister(module, uiMain);
         scriptRegister(module, commandMain);
     } else if (reason == DLL_PROCESS_DETACH) {

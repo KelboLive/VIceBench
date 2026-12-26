@@ -49,14 +49,9 @@ fn download_url() -> String {
 }
 
 /// The folder this module installs PresentMon into: a `presentmon` folder
-/// beside the VIceBench executable — portable, like `vicebench-config.json`
-/// and the rest of [`crate::app_config`]'s layout, with nothing written to
-/// the registry or `%APPDATA%`.
+/// with the rest of VIceBench's files (see [`crate::data_home`]).
 fn install_dir() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("presentmon")))
-        .unwrap_or_else(|| PathBuf::from("presentmon"))
+    crate::data_home::dir().join("presentmon")
 }
 
 /// Where this module would install (or has installed) `PresentMon.exe`.
@@ -133,7 +128,7 @@ pub fn install() -> Result<PresentMonInstallOutcome, String> {
         ));
     }
 
-    // 3. Write it beside the executable, through store_util's shared tmp +
+    // 3. Write it, through store_util's shared tmp +
     // rename helper so an interrupted write (crash, disk full, power loss)
     // can never leave a truncated exe at the final path.
     let dir = install_dir();

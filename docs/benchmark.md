@@ -22,8 +22,9 @@ cargo tauri build
 ```
 
 The resulting `vicebench.exe` is portable: drop it anywhere and it
-keeps its own config, scenes and run history next to itself (nothing is
-written to the registry or `%APPDATA%`).
+keeps its own config, scenes and run history next to itself. Where it isn't
+allowed to write, as in Program Files, it keeps them in
+`%LOCALAPPDATA%\VIceBench` instead. Below, that's "VIceBench's folder".
 
 ## First run: point it at your layer
 
@@ -882,7 +883,7 @@ but they can also update in-app — **Game settings → New settings from the la
    descriptions. For an added layer with no built-in baseline, the baseline is
    empty, so the first check lists every upstream setting as added.
 2. **Review** the diff panel — nothing fetched has changed anything yet.
-3. **Apply** persists the override (`registry-overrides.json` next to the exe,
+3. **Apply** persists the override (`registry-overrides.json` in VIceBench's folder,
    with its source URL and fetch time recorded); it fully replaces the built-in
    settings list for that runner. **Discard** throws the fetched copy away.
 
@@ -1123,7 +1124,7 @@ without digging through the run folders.
 ## When something goes wrong: the error log
 
 Every warning and error the app hits is written to `vicebench-error-log.txt`
-next to the exe (the portable convention, like `vicebench-config.json`):
+in VIceBench's folder:
 in-app notification warnings and errors, crashes, and command-level errors
 the UI reports. The **Error log** card in App settings
 reads the running file and **Export…** writes a copy with a version/time

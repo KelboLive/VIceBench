@@ -126,6 +126,15 @@ jobs:
           KEROSENE_INCLUDE: ${{ github.workspace }}\kerosene-sdk\include
         run: build.bat < NUL
 
+      # The built addon, loaded and used from folders in other alphabets.
+      - name: Test the plugins' files in folders of any name
+        shell: cmd
+        working-directory: vicehook-plugin\test\windows
+        run: |
+          for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%I\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /std:c++17 /W3 /EHsc /utf-8 /D_CRT_SECURE_NO_WARNINGS /I"%GITHUB_WORKSPACE%\kerosene-sdk\include" folders_test.cpp || exit /b 1
+          folders_test.exe "%GITHUB_WORKSPACE%\kerosene-addon\ViceBenchControl.asi"
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:

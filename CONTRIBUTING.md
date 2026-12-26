@@ -64,7 +64,7 @@ scan, the Kerosene installer, the layer registry (built-ins and runtime
 the runtime registry loader, the raw settings editor, checkpoint resolution,
 the route compiler and drive, the route pack, the run matrix, the collector
 contract, and the vendored settings registries - and `cargo test` from
-`src-tauri/` runs them (currently 948 unit tests, plus 2 ignored and a 3-test
+`src-tauri/` runs them (currently 953 unit tests, plus 2 ignored and a 3-test
 end-to-end rehearsal). What they can't cover is the
 hardware-in-the-loop side: this is a
 Windows app that talks to real hardware and a real game process, which

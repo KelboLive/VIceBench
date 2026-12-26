@@ -7,7 +7,7 @@
 //! The templates above describe *how to record* a reference scene by
 //! hand. [`install_reference_pack`] is the other half: once someone has
 //! actually recorded them, dropping the resulting `.vmacro.json` files
-//! into a `reference-scenes` folder next to the exe (see
+//! into a `reference-scenes` folder in [`crate::data_home`] (see
 //! `reference-scenes/README.md`) lets every other install of
 //! vicebench pick them up with one click, instead of everyone
 //! re-recording the same three scenes themselves.

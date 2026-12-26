@@ -15,10 +15,18 @@ dismiss it any time.
 ## 1. Install
 
 Grab the latest [release](https://github.com/KelboLive/VIceBench/releases)
-and run the Windows installer (`.msi` or `-setup.exe`). VIceBench is
-portable: it keeps its config, scenes and run history next to the exe —
-the only thing it writes elsewhere is the entry that opens `.vicescene` files
-in VIceBench.
+and run the Windows installer (`.msi` or `-setup.exe`). Its settings,
+scenes and results stay together in **VIceBench's folder**:
+
+- With the `-setup.exe`, or a copy you put somewhere yourself, that's the folder
+  the program is in.
+- With the `.msi` it's `%LOCALAPPDATA%\VIceBench`, because Windows doesn't let
+  a normal account save in Program Files. What an older version left there is
+  copied over the first time. The same goes for any other folder VIceBench isn't
+  allowed to write in.
+
+The only thing it writes elsewhere is the entry that opens `.vicescene` files in
+VIceBench.
 
 Take the `-setup.exe` if you want VIceBench to update itself: when a new version
 is out, the sidebar says so and installs it with one click. With the `.msi` it
@@ -31,7 +39,7 @@ Launch VIceBench and open the **App settings** tab:
 - **Layer** — auto-detected on first run (VODKA is checked first, so an
   existing VODKA setup keeps working untouched); a manual pick always wins
   and is remembered. The list includes the three built-ins plus any runtime
-  layers described in `layers.json` next to the exe.
+  layers described in `layers.json` in VIceBench's folder.
 - **VODKA Continued folder** / **larp-more-better folder** / **LARPCity folder** / **Darner folder**
   (under Paths) — wherever that layer's install lives. VIceBench finds your
   `settings.ini` from it. If you don't use VODKA's launcher, leave the folder

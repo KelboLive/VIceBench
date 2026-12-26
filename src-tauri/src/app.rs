@@ -1018,6 +1018,7 @@ impl App {
         // A corrupt/invalid runtime layer list (see `runtime_registry`) joins
         // the same warning, so a bad hand-edit of `layers.json` is surfaced
         // instead of silently dropping the layer.
+        startup_warnings.extend(crate::data_home::take_warning());
         for warning in crate::runtime_registry::take_startup_warnings() {
             startup_warnings.push(warning);
         }

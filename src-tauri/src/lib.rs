@@ -23,6 +23,7 @@ pub mod collector;
 pub mod commands;
 pub mod config_snapshot;
 pub mod contract_check;
+pub mod data_home;
 pub mod described_settings;
 pub mod dxgi_vram;
 pub mod error_log;
