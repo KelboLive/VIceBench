@@ -196,7 +196,7 @@ export function PathsCard(props: {
       />
       <PathRow
         label="larp-more-better folder"
-        about="The folder whose bin\larp.exe and bin\settings-template.ini mark it. Used to auto-find settings.ini and tag runs with its commit."
+        about="The folder with larp-launcher.exe in it, or with bin\larp.exe in an older one. Used to auto-find settings.ini and tag runs with its commit."
         value={draft.layer_roots.larpmorebetter ?? ''}
         placeholder="not set"
         rowId={FOCUS_ROWS.larpMoreBetter}
@@ -207,7 +207,7 @@ export function PathsCard(props: {
       />
       <PathRow
         label="LARPCity folder"
-        about="The Larp folder whose bin\larp.exe is the runtime. Used to auto-find settings.ini and tag runs with its commit."
+        about="The Larp folder, with larp.exe in it or in its bin. Used to auto-find settings.ini and tag runs with its commit."
         value={draft.layer_roots.larpcity ?? ''}
         placeholder="not set"
         rowId={FOCUS_ROWS.larpCity}

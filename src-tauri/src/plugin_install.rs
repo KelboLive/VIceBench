@@ -294,11 +294,7 @@ fn program_dir(app: &App, layer: LayerId) -> Option<PathBuf> {
     if layer.descriptor().settings_layout == SettingsLayout::LauncherConfigJson {
         return None;
     }
-    let root = app.config.root_for(layer)?;
-    let program = layer.default_target_exe();
-    [root.join(contracts::BIN_DIR), root.to_path_buf()]
-        .into_iter()
-        .find(|dir| dir.join(program).is_file())
+    layer.program_dir(app.config.root_for(layer)?)
 }
 
 /// The layer that loads mods from this folder by itself, if one does.
@@ -383,6 +379,19 @@ fn mods_dir_for(dir: &Path) -> PathBuf {
     }
 }
 
+/// Where plugins go in a native build. It reads the `mods` beside its program,
+/// and the one in `bin`, where they are in an install that was another kind of
+/// build before. They stay there then, with Kerosene's own settings.
+fn native_builds_mods(root: &Path) -> PathBuf {
+    let bin = root.join(contracts::BIN_DIR);
+    if has_vise(&bin) {
+        return bin.join("plugins");
+    }
+    let (new, old) = (mods_dir_for(root), bin.join("mods"));
+    let has = |dir: &Path| dir.join("ViceHook.dll").is_file() || has_plugins(dir);
+    if !has(&new) && has(&old) { old } else { new }
+}
+
 pub(crate) fn plugin_files(mods_dir: &Path) -> [PathBuf; 2] {
     [NATIVES_ASSET, CONTROL_ASSET].map(|plugin| mods_dir.join(plugin))
 }
@@ -419,22 +428,32 @@ pub(crate) fn layer_folders(app: &App) -> Option<crate::plugin_need::Folders> {
         .filter(|dir| *dir != mods && !is_vicehooks_copy(dir))
         .collect();
     Some(crate::plugin_need::Folders {
-        second: second_mods_dir(active, &mods),
+        second: second_mods_dir(app, active, &mods),
         mods,
         others,
     })
 }
 
-/// The other folder a layer loads mods from, when it isn't using its own.
-fn second_mods_dir(layer: LayerId, mods: &Path) -> Option<PathBuf> {
+/// The other folder a layer loads mods from, when it has two.
+pub(crate) fn second_mods_dir(app: &App, layer: LayerId, mods: &Path) -> Option<PathBuf> {
+    if let Some(root) = app.config.root_for(layer)
+        && layer.is_native(root)
+    {
+        return [
+            root.join("mods"),
+            root.join(contracts::BIN_DIR).join("mods"),
+        ]
+        .into_iter()
+        .find(|dir| dir != mods && has_plugins(dir));
+    }
     let own = crate::runner::filled_in(layer.descriptor().mods_folder?)?;
     (own != mods).then_some(own)
 }
 
 /// Leaves one set of plugins to load: takes the ones in the layer's second
 /// folder out of use, by name, so nothing is lost.
-pub(crate) fn set_second_aside(layer: LayerId, mods: &Path) -> Result<(), String> {
-    let Some(second) = second_mods_dir(layer, mods).filter(|dir| has_plugins(dir)) else {
+pub(crate) fn set_second_aside(second: Option<PathBuf>) -> Result<(), String> {
+    let Some(second) = second.filter(|dir| has_plugins(dir)) else {
         return Ok(());
     };
     for name in [NATIVES_ASSET, CONTROL_ASSET, "Kerosene.asi", "ViceHook.dll"] {
@@ -507,7 +526,12 @@ fn mods_dir_of(app: &App, layer: LayerId) -> Option<(PathBuf, &'static str)> {
         return Some((dir, "layer"));
     }
     if let Some(dir) = program_dir(app, layer) {
-        return Some((mods_dir_for(&dir), "install folder"));
+        let mods = if layer.is_native(&dir) {
+            native_builds_mods(&dir)
+        } else {
+            mods_dir_for(&dir)
+        };
+        return Some((mods, "install folder"));
     }
     if let Some(exe) = launcher_config_for(app, layer).and_then(|config| config.larp_exe) {
         return Some((exe.parent()?.join("mods"), "launcher config"));
@@ -1524,14 +1548,49 @@ mod tests {
                 .second
                 .is_some_and(|dir| dir == own)
         );
-        set_second_aside(LayerId::DARNER, &beside).unwrap();
+        set_second_aside(second_mods_dir(&app, LayerId::DARNER, &beside)).unwrap();
         assert!(!has_plugins(&own));
         assert!(own.join("ViceBenchNatives.asi.off").is_file());
         assert!(own.join("someone-elses.asi").is_file());
         assert!(has_plugins(&beside));
         // Its own folder is never the second one.
-        set_second_aside(LayerId::DARNER, &own).unwrap();
-        set_second_aside(LayerId::VODKA, &beside).unwrap();
+        assert_eq!(second_mods_dir(&app, LayerId::DARNER, &own), None);
+        assert_eq!(second_mods_dir(&app, LayerId::VODKA, &beside), None);
+    }
+
+    /// A layer that moved to a native build has its program in another folder. The
+    /// plugins of an install that was updated stay where they are, new ones go
+    /// beside the new program, and there's never a second set.
+    #[test]
+    fn a_native_builds_plugins_are_beside_its_program_or_where_they_were() {
+        for layer in [LayerId::LARP_MORE_BETTER, LayerId::LARP_CITY] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let (old, new) = (root.join("bin").join("mods"), root.join("mods"));
+            std::fs::create_dir_all(&old).unwrap();
+            std::fs::write(root.join("bin").join(contracts::LARP_EXE), b"old").unwrap();
+            let mut app = crate::app::epoch_app();
+            app.config.set_root(layer, root.to_path_buf());
+            app.config.runner = Some(layer);
+            let mods = |app: &App| native_mods_dir(app).unwrap().0;
+            assert_eq!(mods(&app), old);
+
+            // Converted, with the old program still there.
+            std::fs::write(root.join(contracts::LARP_EXE), b"new").unwrap();
+            std::fs::write(root.join("larp-manifest.json"), b"{}").unwrap();
+            assert_eq!(mods(&app), new);
+            std::fs::write(old.join(NATIVES_ASSET), b"").unwrap();
+            assert_eq!(mods(&app), old);
+            assert_eq!(second_mods_dir(&app, layer, &old), None);
+
+            std::fs::create_dir_all(&new).unwrap();
+            std::fs::write(new.join(NATIVES_ASSET), b"").unwrap();
+            assert_eq!(mods(&app), new);
+            let second = second_mods_dir(&app, layer, &new);
+            assert_eq!(second.as_deref(), Some(&*old));
+            set_second_aside(second).unwrap();
+            assert!(has_plugins(&new) && !has_plugins(&old));
+        }
     }
 
     #[test]

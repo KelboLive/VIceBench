@@ -291,7 +291,7 @@ fn loader_dir(mods_dir: &Path) -> Option<PathBuf> {
     let bin = beside.join(contracts::BIN_DIR);
     let program_in_bin = LayerId::all()
         .into_iter()
-        .any(|layer| bin.join(layer.default_target_exe()).is_file());
+        .any(|layer| bin.join(layer.default_target_exe()).is_file() && !layer.is_native(beside));
     Some(if program_in_bin {
         bin
     } else {
@@ -432,6 +432,12 @@ mod tests {
         std::fs::write(bin.join(contracts::LARP_EXE), b"").unwrap();
         let mods = dir.path().join("mods");
         assert_eq!(loader_dir(&mods), Some(bin.clone()));
+        // A native build's program is beside the folder, whatever is left in bin.
+        std::fs::write(dir.path().join(contracts::LARP_EXE), b"").unwrap();
+        let sign = dir.path().join("larp_runtime.dll");
+        std::fs::write(&sign, b"").unwrap();
+        assert_eq!(loader_dir(&mods), Some(dir.path().to_path_buf()));
+        std::fs::remove_file(sign).unwrap();
 
         std::fs::write(bin.join(KEROSENE_DLL), b"ANOTHER MOD").unwrap();
         for _ in 0..2 {

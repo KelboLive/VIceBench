@@ -17,6 +17,8 @@
 //!   way VODKA's is.
 //! - **LARPCity** — `powershell -File bin\launch.ps1` (its script reads the
 //!   fixed `data\` path the swap wrote into).
+//! - **A native build** of either, without that script — the `launch-larp.ps1` its
+//!   conversion wrote.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -71,6 +73,19 @@ pub fn launch_command(
             },
             cwd: Some(root.to_path_buf()),
         }),
+        (None, Some(script))
+            if runner.is_native(root)
+                && !script
+                    .iter()
+                    .fold(root.to_path_buf(), |path, part| path.join(part))
+                    .is_file() =>
+        {
+            Ok(powershell_launch(
+                root,
+                &[contracts::NATIVE_LAUNCH_SCRIPT],
+                Vec::new(),
+            ))
+        }
         (None, Some(script)) => {
             let extra = match (spec.data_root, data_root) {
                 (true, Some(data_root)) => vec![
@@ -341,6 +356,25 @@ mod tests {
         assert_eq!(cmd.program, root.join("vodka-continued-launcher.exe"));
         assert_eq!(cmd.args, ["--play"]);
         assert_eq!(cmd.cwd.as_deref(), Some(root));
+    }
+
+    /// A native build has a script of its own. An older one beside it wins only
+    /// while the layer still ships it.
+    #[test]
+    fn a_native_build_starts_with_the_script_its_conversion_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        for file in [contracts::LARP_EXE, "larp-manifest.json"] {
+            std::fs::write(dir.path().join(file), b"").unwrap();
+        }
+        let script = |layer| {
+            let command = launch_command(layer, dir.path(), None, None).unwrap();
+            command.args.last().cloned().unwrap()
+        };
+        let own = dir.path().join("launch-larp.ps1").display().to_string();
+        assert_eq!(script(LayerId::LARP_CITY), own);
+        assert_eq!(script(LayerId::LARP_MORE_BETTER), own);
+        std::fs::write(dir.path().join(contracts::LMB_LAUNCHER_EXE), b"").unwrap();
+        assert_eq!(script(LayerId::LARP_MORE_BETTER), "--play");
     }
 
     #[test]
