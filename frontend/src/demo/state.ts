@@ -448,6 +448,7 @@ export function buildState(): AppState {
   return {
     config: CONFIG,
     setup_waiting: false,
+    plugin_need: null,
     hardware: HARDWARE,
     runner: RUNNER_INFO,
     scenes: SCENES,

@@ -295,8 +295,14 @@ pub(crate) fn read_settings_raw_inner(app: &SharedApp) -> Result<String, String>
                 "No settings.ini found — point VIceBench at the layer folder first.".to_string(),
             );
         };
-        if guard.config.active_runner().is_none() {
+        let Some(layer) = guard.config.active_runner() else {
             return Err("Pick a layer in App settings first.".to_string());
+        };
+        if layer.describes_its_settings() && !path.is_file() {
+            return Err(format!(
+                "{0} hasn't made its settings file yet. Start the game with {0} once, then come back here.",
+                layer.display_name()
+            ));
         }
         path
     };
@@ -432,6 +438,7 @@ pub(crate) fn set_runner_pick_inner(
     }
     // Phase 2 (UNLOCKED): the blocking persist and settings.ini read.
     let kept = crate::commands::save_config(app);
+    crate::plugin_need::refresh(app);
     let loaded = ini_read.map(|(r, path)| settings_ini::load(r, &path));
     // Phase 3 (locked): apply the parsed values (or the failure warning) — but
     // only if this pick is still the latest. Two rapid concurrent picks can have
@@ -867,7 +874,7 @@ pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<
 /// it's closed. Blocking: the network and the disk, off the lock.
 pub(crate) fn install_everything(app: &SharedApp) -> Result<AppState, String> {
     use crate::plugin_install::CompanionPlugin;
-    let (mods_dir, open) = {
+    let (mods_dir, open, layer) = {
         let mut guard = crate::commands::lock_app(app);
         guard.setup_waiting = false;
         if guard.active_run.is_some() || guard.input.is_playing() {
@@ -883,11 +890,17 @@ pub(crate) fn install_everything(app: &SharedApp) -> Result<AppState, String> {
             return Err(game_dir_missing_message(guard.config.active_runner()));
         };
         guard.plugin_install_in_flight = true;
-        (mods_dir, guard.monitor.is_attached())
+        let layer = guard.config.active_runner();
+        (mods_dir, guard.monitor.is_attached(), layer)
     };
 
     // One failing doesn't stop the others.
     let mut failed = Vec::new();
+    if let Some(layer) = layer
+        && let Err(e) = crate::plugin_install::set_second_aside(layer, &mods_dir)
+    {
+        failed.push(e);
+    }
     if !crate::kerosene_install::in_place(&mods_dir)
         && let Err(e) = crate::kerosene_install::install(&mods_dir)
     {
@@ -918,6 +931,7 @@ pub(crate) fn install_everything(app: &SharedApp) -> Result<AppState, String> {
     if let Err(e) = crate::commands::save_config(app) {
         failed.push(e);
     }
+    crate::plugin_need::refresh(app);
     mutate(app, |a| {
         if failed.is_empty() {
             let next = if open {

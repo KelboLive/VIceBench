@@ -140,6 +140,7 @@ export interface AppConfig {
 export interface AppState {
   config: AppConfig;
   setup_waiting: boolean;
+  plugin_need: PluginNeed | null;
   hardware: HardwareInfo;
   runner: RunnerInfo;
   scenes: SceneRow[];
@@ -491,11 +492,18 @@ export interface PlanPoint {
   y: number;
 }
 
+export interface PluginNeed {
+  layer: string;
+  trouble: PluginTrouble;
+}
+
 export interface PluginRowStatus {
   installed: boolean;
   asi_path: string | null;
   verified: boolean | null;
 }
+
+export type PluginTrouble = 'Twice' | 'CannotLoad' | 'Outdated' | 'Missing';
 
 export interface PresentMonStatus {
   installed: boolean;

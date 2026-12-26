@@ -51,7 +51,7 @@ The **Layer check** card on the same tab probes the install folder against
 the pinned layer contracts (process name, caption marker, settings.ini
 location) — if a layer update broke something, it shows up there first.
 
-A layer VIceBench has no list of settings for (Darner, or one from `layers.json`)
+A layer VIceBench has no list of settings for (one from `layers.json`)
 opens **Game settings** as its settings file, saved exactly as you type it; applying
 an upstream registry from the **New settings from the layer** card switches it
 to the typed editor. See [benchmark.md](benchmark.md#describing-another-layer-in-layersjson)

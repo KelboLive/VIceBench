@@ -93,15 +93,16 @@ and past runs you had under VODKA carry on as they are.
 
 ### Darner
 
-Darner has no launcher: it's told where the game is, and which console to be,
-every time it starts. Start the game with it yourself once while VIceBench is
-open. VIceBench remembers how, and starts it the same way for a run. Until then it
-uses the start from Darner's own instructions, with the Series S, if it can find
-the game. Things you set only for that one window, like `DARNER_UPSCALER`, aren't
+Put `darner.exe` in the game's own folder, the one with `shaders.rpf` in it. It
+has no launcher: VIceBench starts it as a double-click would, and it's the console
+you picked in its own settings. If you start it some other way, do that once while
+VIceBench is open: it remembers how, and starts it the same way for a run. Things you set only for that one window, like `DARNER_UPSCALER`, aren't
 remembered; put them in Darner's own settings.
 
-**Game settings** shows Darner's settings file as text, since there's no list of
-its settings to pick from. Frame times need PresentMon.
+**Game settings** has the settings Darner describes in its own file,
+`%LOCALAPPDATA%\darner\data\7952987A\settings.ini`. Darner makes that file the
+first time the game starts. Its F1 menu in the game has more, and what you set there
+stays as it is. Frame times need PresentMon.
 
 ## Describing another layer in `layers.json`
 

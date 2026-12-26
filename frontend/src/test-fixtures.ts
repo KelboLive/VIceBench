@@ -104,6 +104,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
       started_with: {},
     },
     setup_waiting: false,
+    plugin_need: null,
     hardware: {
       cpu_name: 'Test CPU',
       logical_cores: 8,

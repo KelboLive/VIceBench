@@ -309,7 +309,18 @@ fn loads_itself(mods_dir: &Path) -> Option<LayerId> {
             .mods_folder
             .and_then(crate::runner::filled_in)
             .is_some_and(|dir| dir == mods_dir)
+            || (*layer == LayerId::DARNER && is_darners_own(mods_dir))
     })
+}
+
+/// Whether this is the `mods` folder beside Darner, which it reads as well as
+/// the one that's only its own.
+fn is_darners_own(mods_dir: &Path) -> bool {
+    mods_dir.ends_with("mods")
+        && mods_dir
+            .parent()
+            .and_then(crate::layer_finder::layer_at)
+            .is_some_and(|found| found.layer == LayerId::DARNER)
 }
 
 /// Whether mods in this folder load without Kerosene's loader.
@@ -372,6 +383,70 @@ fn mods_dir_for(dir: &Path) -> PathBuf {
     }
 }
 
+pub(crate) fn plugin_files(mods_dir: &Path) -> [PathBuf; 2] {
+    [NATIVES_ASSET, CONTROL_ASSET].map(|plugin| mods_dir.join(plugin))
+}
+
+/// Whether either of VIceBench's plugins is in this folder.
+pub(crate) fn has_plugins(mods_dir: &Path) -> bool {
+    plugin_files(mods_dir).iter().any(|file| file.is_file())
+}
+
+/// Whether what each of the plugins there needs is there too. Somebody can have
+/// only one of them.
+pub(crate) fn can_load(mods_dir: &Path) -> bool {
+    let [natives, control] = plugin_files(mods_dir);
+    (!natives.is_file() || crate::kerosene_install::gets_loaded(mods_dir))
+        && (!control.is_file() || crate::kerosene_install::in_place(mods_dir))
+}
+
+/// Whether one of them isn't this version's.
+pub(crate) fn any_outdated(mods_dir: &Path) -> bool {
+    [NATIVES_ASSET, CONTROL_ASSET]
+        .into_iter()
+        .any(|plugin| verify_installed(&mods_dir.join(plugin), plugin) == Some(false))
+}
+
+/// The folders to look for plugins in, for the layer in effect.
+pub(crate) fn layer_folders(app: &App) -> Option<crate::plugin_need::Folders> {
+    let active = app.config.active_runner()?;
+    let (mods, _) = mods_dir_of(app, active)?;
+    let others = LayerId::all()
+        .into_iter()
+        .filter(|layer| *layer != active)
+        .filter_map(|layer| Some(mods_dir_of(app, layer)?.0))
+        .chain(app.config.vicehook_plugin_dir.clone())
+        .filter(|dir| *dir != mods)
+        .collect();
+    Some(crate::plugin_need::Folders {
+        second: second_mods_dir(active, &mods),
+        mods,
+        others,
+    })
+}
+
+/// The other folder a layer loads mods from, when it isn't using its own.
+fn second_mods_dir(layer: LayerId, mods: &Path) -> Option<PathBuf> {
+    let own = crate::runner::filled_in(layer.descriptor().mods_folder?)?;
+    (own != mods).then_some(own)
+}
+
+/// Leaves one set of plugins to load: takes the ones in the layer's second
+/// folder out of use, by name, so nothing is lost.
+pub(crate) fn set_second_aside(layer: LayerId, mods: &Path) -> Result<(), String> {
+    let Some(second) = second_mods_dir(layer, mods).filter(|dir| has_plugins(dir)) else {
+        return Ok(());
+    };
+    for name in [NATIVES_ASSET, CONTROL_ASSET, "Kerosene.asi", "ViceHook.dll"] {
+        let file = second.join(name);
+        if file.is_file() {
+            std::fs::rename(&file, second.join(format!("{name}.off")))
+                .map_err(|e| format!("Couldn't take {} out of use: {e}", file.display()))?;
+        }
+    }
+    Ok(())
+}
+
 /// Finds the game folder, in order of confidence:
 ///
 /// 1. the running game's own folder, whichever layer is driving it;
@@ -415,6 +490,15 @@ pub fn native_mods_dir(app: &App) -> Option<(PathBuf, &'static str)> {
 /// The folder `layer` loads native mods from, as far as that's known without it
 /// running.
 fn mods_dir_of(app: &App, layer: LayerId) -> Option<(PathBuf, &'static str)> {
+    // Darner reads the game's folder too, where an install for another layer can
+    // have left them. A second set of its own would be loaded on top.
+    if layer == LayerId::DARNER
+        && let Some(mods) = app.config.root_for(layer).map(|root| root.join("mods"))
+        && has_plugins(&mods)
+        && is_darners_own(&mods)
+    {
+        return Some((mods, "layer"));
+    }
     if let Some(dir) = layer
         .descriptor()
         .mods_folder
@@ -1301,6 +1385,45 @@ mod tests {
 
         assert_eq!(detect_game_dir(&app), None);
         assert_eq!(native_mods_dir(&app), None);
+    }
+
+    /// Darner reads two folders, so plugins that are in the game's already are
+    /// completed there, and a second set is taken out of use.
+    #[test]
+    fn darner_gets_one_set_of_plugins() {
+        let (home, game) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        crate::runner::set_localappdata_for_test(home.path());
+        std::fs::write(game.path().join("darner.exe"), b"").unwrap();
+        let mut app = crate::app::epoch_app();
+        app.config
+            .set_root(LayerId::DARNER, game.path().to_path_buf());
+        app.config.runner = Some(LayerId::DARNER);
+        let own = home.path().join("darner").join("mods");
+        let beside = game.path().join("mods");
+        assert_eq!(native_mods_dir(&app).unwrap().0, own);
+
+        for dir in [&own, &beside] {
+            std::fs::create_dir_all(dir).unwrap();
+            for file in [NATIVES_ASSET, "ViceHook.dll", "someone-elses.asi"] {
+                std::fs::write(dir.join(file), b"").unwrap();
+            }
+        }
+        assert_eq!(native_mods_dir(&app).unwrap().0, beside);
+        assert!(needs_no_loader(&beside));
+        assert!(
+            layer_folders(&app)
+                .unwrap()
+                .second
+                .is_some_and(|dir| dir == own)
+        );
+        set_second_aside(LayerId::DARNER, &beside).unwrap();
+        assert!(!has_plugins(&own));
+        assert!(own.join("ViceBenchNatives.asi.off").is_file());
+        assert!(own.join("someone-elses.asi").is_file());
+        assert!(has_plugins(&beside));
+        // Its own folder is never the second one.
+        set_second_aside(LayerId::DARNER, &own).unwrap();
+        set_second_aside(LayerId::VODKA, &beside).unwrap();
     }
 
     #[test]

@@ -12,6 +12,7 @@ import { OnboardingBanner } from './components/OnboardingBanner';
 import { RunnerPicker } from './components/RunnerPicker';
 import { KeyboardShortcutsEntry } from './components/KeyboardShortcuts';
 import { FOCUS_CARDS, layerRow } from './lib/focus';
+import { PluginNeedHint } from './components/PluginNeedHint';
 import { SetupHint } from './components/SetupHint';
 import { UpdateNotice } from './components/UpdateNotice';
 import { Toasts } from './components/Toasts';
@@ -221,7 +222,8 @@ function Shell() {
               folder is detected the hint hands off and the banner takes over.
               `ready` gates it so the banner doesn't flash during bootstrap, when
               `detected` is still false for lack of a snapshot. */}
-          {!(ready && !detected) && <OnboardingBanner />}
+          {/* A layer whose plugins need seeing to comes first: one thing to do at a time. */}
+          {ready && !detected ? null : (state?.plugin_need ?? null) !== null ? <PluginNeedHint /> : <OnboardingBanner />}
         </ErrorBoundary>
         {ready && !detected && (
           <SetupHint

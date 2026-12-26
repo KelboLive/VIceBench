@@ -79,6 +79,9 @@ fn is_game(exe: &Path) -> bool {
 
 /// The layer whose install folder `dir` is.
 pub(crate) fn layer_at(dir: &Path) -> Option<Found> {
+    let darner = dir.join(crate::runner::contracts::DARNER_EXE);
+    let own = crate::runner::darners_own(&darner);
+    let dir = own.parent()?;
     LayerId::all()
         .into_iter()
         .filter(|layer| can_tell(*layer))
@@ -615,6 +618,11 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                 let _ = handle.emit("app-state-changed", ());
             }
 
+            // Files can come and go without VIceBench.
+            if crate::plugin_need::refresh(&app) {
+                let _ = handle.emit("app-state-changed", ());
+            }
+
             if waiting && !game_open {
                 if let Err(e) = crate::commands::install_everything(&app) {
                     crate::commands::lock_app(&app).notify(e, MessageKind::Error);
@@ -934,6 +942,11 @@ mod tests {
         file(&darner.join("darner.exe"));
         let found = layer_of(&darner.join("darner.exe")).unwrap();
         assert_eq!(found.layer, LayerId::DARNER);
+        // The second one it runs the game in is no folder of its own.
+        file(&darner.join("native").join("darner.exe"));
+        let running = layer_of(&darner.join("native").join("darner.exe"));
+        assert_eq!(running.as_ref(), Some(&found));
+        assert_eq!(layer_at(&darner.join("native")).as_ref(), Some(&found));
         let mut app = crate::app::epoch_app();
         app.config.layer_roots.clear();
         adopt(&mut app, &[], Some(&found)).unwrap();

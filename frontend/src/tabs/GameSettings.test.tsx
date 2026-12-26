@@ -418,6 +418,19 @@ describe('GameSettings at a glance', () => {
   });
 });
 
+describe('GameSettings for a layer whose file describes itself', () => {
+  it('has its menus, and nothing to fetch', async () => {
+    const darner = { id: 'darner' as const, display_name: 'Darner', blurb: '' };
+    await renderGameSettings({
+      settings: editorSettings,
+      runner: { pick: null, auto: 'darner', options: [darner] },
+    });
+    expect(screen.getByText('HDR Quality')).toBeInTheDocument();
+    expect(screen.getByText(/These come from Darner's own settings file/)).toBeInTheDocument();
+    expect(screen.queryByText(/New settings from the layer/)).not.toBeInTheDocument();
+  });
+});
+
 describe('GameSettings raw editor fallback (no registry)', () => {
   /** A registry-less layer's settings: no typed surface → raw editor fallback. */
   const rawSettings = {
