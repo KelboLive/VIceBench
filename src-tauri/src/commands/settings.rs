@@ -858,7 +858,7 @@ pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<
 /// it's closed. Blocking: the network and the disk, off the lock.
 pub(crate) fn install_everything(app: &SharedApp) -> Result<AppState, String> {
     use crate::plugin_install::CompanionPlugin;
-    let (mods_dir, open, second) = {
+    let (mods_dir, open, layer) = {
         let mut guard = crate::commands::lock_app(app);
         guard.setup_waiting = false;
         if guard.active_run.is_some() || guard.input.is_playing() {
@@ -874,16 +874,15 @@ pub(crate) fn install_everything(app: &SharedApp) -> Result<AppState, String> {
             return Err(game_dir_missing_message(guard.config.active_runner()));
         };
         guard.plugin_install_in_flight = true;
-        let second = guard
-            .config
-            .active_runner()
-            .and_then(|layer| crate::plugin_install::second_mods_dir(&guard, layer, &mods_dir));
-        (mods_dir, guard.monitor.is_attached(), second)
+        let layer = guard.config.active_runner();
+        (mods_dir, guard.monitor.is_attached(), layer)
     };
 
     // One failing doesn't stop the others.
     let mut failed = Vec::new();
-    if let Err(e) = crate::plugin_install::set_second_aside(second) {
+    if let Some(layer) = layer
+        && let Err(e) = crate::plugin_install::set_second_aside(layer, &mods_dir)
+    {
         failed.push(e);
     }
     if !crate::kerosene_install::in_place(&mods_dir)

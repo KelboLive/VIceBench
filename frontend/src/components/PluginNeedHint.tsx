@@ -10,7 +10,7 @@ import { useStore } from '../state';
 
 const SAYS: Record<PluginNeed['trouble'], { why: (layer: ReactNode) => ReactNode; button: string }> = {
   Missing: {
-    why: layer => <>{layer} doesn’t have VIceBench’s plugins yet. Your other layer does, but each one needs its own.</>,
+    why: layer => <>{layer} doesn’t have VIceBench’s plugins in the folder it loads them from. Every layer needs its own, and so does a new kind of build.</>,
     button: 'Install the plugins',
   },
   CannotLoad: {
