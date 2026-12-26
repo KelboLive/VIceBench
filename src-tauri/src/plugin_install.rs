@@ -626,8 +626,9 @@ pub fn leave_other_copies(app: &mut App) -> bool {
 /// otherwise whether that's another folder than before.
 ///
 /// ViceHook can run copies of the plugins, from a folder it makes for each start
-/// of the game. VIceBench's own one talks through files beside itself, so that's
-/// the folder then, until the game closes ([`leave_vicehooks_copy`]).
+/// of the game. It tells a copy the path of the file it was made from, so the
+/// files are still beside that one. Only when ViceHook couldn't do that are they
+/// beside the copy, until the game closes ([`leave_vicehooks_copy`]).
 pub fn talk_to_loaded(app: &mut App, loaded: &[PathBuf]) -> Option<bool> {
     let folder_of = |plugin: &str| {
         loaded
@@ -639,7 +640,15 @@ pub fn talk_to_loaded(app: &mut App, loaded: &[PathBuf]) -> Option<bool> {
             .and_then(|file| file.parent())
             .map(Path::to_path_buf)
     };
-    let natives = folder_of(NATIVES_ASSET)?;
+    let mut natives = folder_of(NATIVES_ASSET)?;
+    if is_vicehooks_copy(&natives)
+        && let Some(installed) = folder_of("ViceHook.dll")
+            .filter(|dir| dir.join(NATIVES_ASSET).is_file())
+            .or_else(|| native_mods_dir(app).map(|(mods, _)| mods))
+        && !copies_know_they_are(&installed)
+    {
+        natives = installed;
+    }
     let differs = |set: &Option<PathBuf>, dir: &Path| {
         set.as_deref()
             .is_none_or(|set| !crate::layer_finder::same_folder(set, dir))
@@ -677,6 +686,14 @@ fn is_vicehooks_copy(dir: &Path) -> bool {
     };
     let above = dir.parent();
     named(above, "ViceHook") && named(above.and_then(Path::parent), "Temp")
+}
+
+/// Whether ViceHook said that its copies of the plugins see their own path, and
+/// not that of the file they were made from. Its log starts anew with the game.
+fn copies_know_they_are(vicehooks: &Path) -> bool {
+    std::fs::read(vicehooks.join("ViceHook.log")).is_ok_and(|log| {
+        String::from_utf8_lossy(&log).contains("plugins may see their copy's path")
+    })
 }
 
 /// Whether VIceBench talks to a copy of the plugin that isn't there anymore.
@@ -1478,8 +1495,8 @@ mod tests {
         assert_eq!(native_mods_dir(&app), None);
     }
 
-    /// ViceHook runs copies of the plugins. VIceBench's own talks through files
-    /// beside the copy; Kerosene's addons stay where they're installed.
+    /// ViceHook runs copies of the plugins, which look for their files where they
+    /// were installed, unless it says otherwise.
     #[test]
     fn talks_to_vicehooks_copy_only_while_the_game_runs() {
         let dir = tempfile::tempdir().unwrap();
@@ -1503,7 +1520,20 @@ mod tests {
         app.config.runner = Some(LayerId::VODKA);
         app.config.vicehook_plugin_dir = Some(mods.clone());
 
-        assert_eq!(talk_to_loaded(&mut app, &plugin_files(&copy)), Some(true));
+        // An earlier version talked to the copy.
+        let mut loaded = plugin_files(&copy).to_vec();
+        loaded.push(mods.join("ViceHook.dll"));
+        app.config.vicehook_plugin_dir = Some(copy.clone());
+        assert_eq!(talk_to_loaded(&mut app, &loaded), Some(true));
+        assert_eq!(app.config.vicehook_plugin_dir, Some(mods.clone()));
+        assert_eq!(talk_to_loaded(&mut app, &loaded), Some(false));
+
+        std::fs::write(
+            mods.join("ViceHook.log"),
+            "GetModuleFileName: a hook did not enable; plugins may see their copy's path",
+        )
+        .unwrap();
+        assert_eq!(talk_to_loaded(&mut app, &loaded), Some(true));
         assert_eq!(app.config.vicehook_plugin_dir, Some(copy.clone()));
         assert_eq!(app.config.kerosene_addon_dir, Some(control_data_dir(&mods)));
         // What's installed is still what the settings are about.
