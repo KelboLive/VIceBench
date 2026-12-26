@@ -58,7 +58,7 @@ const PINNED_SHA256: &[(&str, &str)] = &[
     ),
     (
         CONTROL_ASSET,
-        "f4b942c176bd1d54281a2e4b16f20ba6a8033fe762521b216473618ffc89327f",
+        "3b9125d4fe816e796e914fd4bf1295fd70719b21d55abbb2fda8388d255e2517",
     ),
 ];
 
