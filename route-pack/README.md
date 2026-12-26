@@ -1,8 +1,7 @@
 # Route pack
 
 This folder is where VIceBench looks for bundled **route** files — the
-trainer-free path half of Phase 3 (see `docs/port-agnostic-phase3-design.md`,
-untracked).
+paths the game's own driver follows, with no trainer needed.
 A route is a world-space path the closed-loop drive steers along, instead of a
 recorded input sequence the replay engine plays back. Drop a route file
 (`.vmacro.json`, flat, no subfolders) straight in here and commit it; anyone

@@ -10,6 +10,12 @@ const OUT = process.env.OUT_DIR ||
   path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'screenshots');
 
 mkdirSync(OUT, { recursive: true });
+// Where the drive in the map picture goes, in pixels of the window.
+const MAP_POINTS = [
+  [1352, 520],
+  [1010, 300],
+  [1030, 640],
+];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const browser = await puppeteer.launch({
@@ -64,6 +70,9 @@ try {
     console.log('dismissed onboarding banner');
   }
 
+  // The demo always has an update waiting, which isn't news about this version.
+  await page.addStyleTag({ content: '.update-notice { display: none !important; }' });
+
   await tryShot('dashboard', () => shot('dashboard'));
 
   const tabShots = [
@@ -80,6 +89,35 @@ try {
       await shot(name);
     });
   }
+
+  // ---- The map, with a drive on it ----
+  await tryShot('map', async () => {
+    const press = (label) =>
+      page.evaluate((text) => {
+        const found = [...document.querySelectorAll('button')].find((b) => b.textContent.includes(text));
+        if (!found) throw new Error(`no "${text}" button`);
+        found.click();
+      }, label);
+    await page.click('#tab-scenes');
+    await sleep(400);
+    await press('New scene');
+    await sleep(400);
+    await press('Plan a drive');
+    await sleep(1500);
+    // From the beach across to the mainland, and down through the city.
+    await page.mouse.move(1180, 460);
+    for (let i = 0; i < 4; i += 1) {
+      await page.mouse.wheel({ deltaY: -240 });
+      await sleep(150);
+    }
+    for (const [x, y] of MAP_POINTS) {
+      await page.mouse.click(x, y);
+      await sleep(500);
+    }
+    await page.mouse.move(300, 860); // off the map, so nothing is highlighted
+    await sleep(500);
+    await shot('map');
+  });
 
   // ---- HUD overlay ----
   await tryShot('hud', async () => {

@@ -1,516 +1,107 @@
-# VIceBench
-
 <p align="center">
-  <img src="assets/hero.gif" alt="VIceBench animated emblem" width="235" height="234">
+  <a href="https://github.com/KelboLive/VIceBench/releases/latest"><img src="assets/screenshots/social-preview.png" alt="VIceBench: drive it once, benchmark it forever" width="840"></a>
 </p>
 
-A standalone performance-benchmark companion for the community Xbox Series
-compatibility layers that run the game that keeps getting 'next year' —
-**VODKA Continued**, **larp-more-better**, **LARPCity** and **Darner** built in, plus any additional
-layer described by data. VIceBench drives a scripted, repeatable scene — the same
-driving/walking/fighting input, replayed with identical timing every time —
-while it captures CPU, GPU VRAM, system memory, frame time and stutter data,
-so two runs (different hardware, different builds, different settings) can
-actually be compared like for like instead of eyeballed.
+<p align="center">
+  <a href="https://github.com/KelboLive/VIceBench/releases/latest"><img src="https://img.shields.io/github/v/release/KelboLive/VIceBench?label=release&color=4fe8d3&labelColor=1a1329" alt="Latest release"></a>
+  <a href="https://github.com/KelboLive/VIceBench/releases"><img src="https://img.shields.io/github/downloads/KelboLive/VIceBench/total?color=4fe8d3&labelColor=1a1329" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows-4fe8d3?labelColor=1a1329" alt="Windows">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-4fe8d3?labelColor=1a1329" alt="GPL-3.0"></a>
+</p>
 
-Which layer is benchmarked is picked automatically: whichever layer's install
-folder is found first wins (VODKA checked first, so an existing VODKA setup
-keeps working untouched), and a manual pick — in **App settings → Layer**
-or the top-bar layer picker — always wins and is remembered. The layer set is
-open: VODKA Continued, larp-more-better, LARPCity and Darner are built in, VIctory, foxhound
-and Ocean Drive come described in `layers.json`, and any other layer is added by describing it in `layers.json` — bundled in the app or dropped next to
-the exe to replace the bundled list. Each entry just says where the layer
-installs, where its `settings.ini` lives, which process runs the game, and how
-to read its on-screen stats — so supporting a new layer means describing it, not
-patching the app. A layer that ships no settings registry still gets a raw
-`settings.ini` editor in **Game settings**.
+<p align="center">
+  <a href="https://github.com/KelboLive/VIceBench/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="docs/quickstart.md"><b>Quick start</b></a> &nbsp;·&nbsp;
+  <a href="docs/benchmark.md"><b>Guide</b></a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md"><b>What's new</b></a>
+</p>
 
-It's a [Tauri](https://v2.tauri.app/) desktop app: the benchmark engine and
-capture logic are written in Rust, and the interface is React + Tailwind,
-rendered in the system webview. One resizable window with six tabs — Dashboard,
-Scenes, History, Tests, Game settings, App settings.
+VIceBench benchmarks the game that keeps getting "next year" on the community layers that run
+its Xbox Series version. It plays the same drive, walk or camera flight every time and measures
+it, so when two runs differ, it's because of what you changed: a setting, a driver, a build or a
+graphics card.
 
-## Screenshots
+## See it
 
-![Dashboard](assets/screenshots/dashboard.png)
-*Dashboard — what's next, one big Start button and how it went last time. While a benchmark runs: the frame rate, how long is left, 1% low, stutters, graphics card, processor and video memory, the frame-time graph, and what's holding the game back.*
+![Planning a drive on the map](assets/screenshots/map.png)
+*Click where a drive goes, and the game drives it. The game doesn't even have to be open.*
 
-![Scenes](assets/screenshots/scenes.png)
-*Scenes — plan a route on the map and the game drives it, walks it or flies the camera along it like a drone; or make your own by hand: record yourself, place camera stops, or orbit a spot. Each reveals its own steps; recording captures starting state (position — by hand or from the bundled 1,899-place location catalog — weapon via the verified catalog picker, vehicle, weather). Scout mode marks waypoints while recording, and a scouted scene gets a Drive the route item that drives it by itself with no trainer. A planned route needs nothing recorded, and the game doesn't have to be open.*
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/dashboard.png" alt="Dashboard, with a benchmark running"><br><sub><b>Dashboard.</b> One Start button, then the run as it happens.</sub></td>
+    <td width="50%"><img src="assets/screenshots/tests.png" alt="Tests"><br><sub><b>Tests.</b> Ask a question. VIceBench makes the runs and answers it.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/history.png" alt="History"><br><sub><b>History.</b> Every run, side by side with any other.</sub></td>
+    <td><img src="assets/screenshots/game-settings.png" alt="Game settings"><br><sub><b>Game settings.</b> What the layer understands, in plain words.</sub></td>
+  </tr>
+</table>
 
-![History](assets/screenshots/history.png)
-*History — every run newest-first in a table with search and scene/date filters; below it one analysis panel switches between Repeated runs, per-scene Repeatability, a Regression watch against pinned baselines, and side-by-side Compare.*
+## What it does
 
-![Tests](assets/screenshots/tests.png)
-*Tests — ask what you want to find out: what a setting costs, whether an update changed anything, how much the weather matters, how steady your results are or how your PC does. VIceBench makes the runs and answers in a sentence.*
+- **Makes scenes without any fuss.** Plan a route on the map to drive, walk or fly it, or record
+  yourself playing. Send a scene to a friend as one small file.
+- **Measures what matters.** Average FPS, 1% and 0.1% lows, stutters, processor, memory and video
+  memory, plus load, power, clocks and temperature on NVIDIA cards. It also says whether your
+  processor or your graphics card held the game back.
+- **Answers questions.** What does a setting cost? Did an update change anything? How much does the
+  weather matter? It makes the runs while you're away, and tells you when a difference is only noise.
+- **Keeps comparisons fair.** Every run remembers its scene, settings, hardware and driver. If two
+  runs shouldn't be compared, VIceBench says so.
+- **Works inside the game.** Press <kbd>&#92;</kbd> for a menu to record, plan routes, travel to 1,899
+  mapped places, and set the vehicle and weather. A small HUD shows the numbers while you play.
+- **Sets itself up.** It finds your layer, installs what it needs with one click, starts the game for
+  you, and explains what's wrong when something is.
 
-![Game settings](assets/screenshots/game-settings.png)
-*Game settings — every option the layer in effect understands, with real descriptions; a layer without a registry gets a raw `settings.ini` editor instead.*
+## Layers
 
-![App settings](assets/screenshots/app-settings.png)
-*App settings — Benchmarks, HUD, Keys, Game and plugins, and Troubleshooting, with a search over all of them. Changes save by themselves.*
+| Support | Layers |
+| --- | --- |
+| **Built in** | VODKA Continued, larp-more-better, LARPCity, Darner |
+| **Recognized** | VIctory, foxhound, Ocean Drive |
+| **Any other** | [Describe it in a small file](docs/benchmark.md#describing-another-layer-in-layersjson); no programming needed |
 
-![HUD](assets/screenshots/hud.png)
-*The live HUD — a big FPS headline over the frame-time graph, a stat grid with live 1%/0.1% low, and a Freecam status tile while you author a flythrough; always-on-top, so you never alt-tab out of the game mid-run.*
+The built-in ones can be started for you and have their settings in the app. With the others you start
+the game yourself.
 
-Every screenshot above was captured with the app's built-in demo mode: run
-the frontend dev server (`npm run dev` in `frontend/`) and open
-`http://localhost:5173/?demo=1` — the whole UI then runs against a
-self-contained fake backend (no game, no Rust process, reproducible seeded
-data), so you can preview it, take your own screenshots, or UI-test it
-without launching the game.
+## Get started
 
-## Why a scripted replay instead of "just play and watch the numbers"
+1. Download the [latest release](https://github.com/KelboLive/VIceBench/releases/latest). Take the
+   `-setup.exe`: it's the one that updates itself.
+2. Open VIceBench. It looks for your layer, and a short checklist takes you through the rest.
+3. Go to **App settings → Troubleshooting → Check my setup**. It tries out everything a benchmark
+   needs, and has a button for what doesn't work.
 
-Frame time and stutter are extremely sensitive to exactly what's on screen — how much
-traffic, which direction the camera's facing, whether a cutscene just loaded. Two runs
-that aren't driving the same route, at the same speed, past the same NPCs, aren't
-comparable no matter how carefully the hardware is held constant. VIceBench records real
-keyboard/mouse input once, by hand, then replays it frame-for-frame on every later run —
-so the *content* stays fixed and only the thing you're actually trying to measure (CPU,
-GPU, driver, settings) varies.
+The [quick start](docs/quickstart.md) goes from there to your first result in a few minutes.
 
-## Features
+## Your data stays with you
 
-**Guided setup**
-- A **getting-started wizard** — a quick startup scan finds the game exe,
-  then a strip confirms the game folder was found and walks you through
-  pointing at your layer, installing the companion plugins, recording or
-  installing your first scene, and running your first benchmark — with an
-  "N of M done" progress readout. Every step jumps straight to the exact card
-  or row it needs, and the strip never blocks the app.
-- **Check my setup** (App settings → Troubleshooting) — tries out everything a
-  benchmark needs: the layer's files, the game's settings, the plugins, saving,
-  frame times, the graphics card, and with the game running whether it answers.
-  What doesn't work is explained in plain words, with a button that fixes it.
-- Every "in App settings" mention in the interface is a working link: it jumps
-  to the App settings tab, scrolls to the card, flashes it once, and focuses
-  the row's input.
-- A **keyboard shortcuts** button at the bottom of the sidebar (or the `?`
-  key, skipped while typing in a field) opens a panel listing every global
-  hotkey, grouped into Scene recording, Freecam camera path, In the game, and
-  HUD overlay — bindings are read live, so a remap in App settings shows up
-  immediately.
+There's no account, no tracking and no analytics. Scenes, runs and settings are files on your PC, and
+nothing is uploaded. VIceBench goes online for three things only, and sends nothing of yours:
 
-**Recording and replay**
-- Record a scene by playing it once; every key press, mouse move and click is captured
-  with its timing and replayed exactly the same way later.
-- A global hotkey starts/stops recording (`/` by default) without needing this window
-  focused, so you can record from inside the game.
-- Mid-recording idle trimming: collapse a long pause with no new input (e.g. time spent
-  navigating a trainer's menu) out of the recording, without touching genuine quiet
-  stretches of driving.
-- Loop a scene to fill a target benchmark duration, so one short recording can still
-  produce a long, statistically useful run.
-- Every scene is checked with a fingerprint, so a scene shared by one contributor
-  plays back identically for everyone else.
-- **Share…** (in a scene's … menu, or right after saving a route) copies a scene as a file, so you
-  can paste it into Discord or an email. Whoever gets it double-clicks the `.vicescene` file, or drops
-  it on the window, and sees where it goes on the map and what it needs before adding it. It's the
-  whole scene: adding it gives back an identical one.
-
-**In-game menu (with ViceBenchNatives)**
-- **\\** (changeable in App settings) opens VIceBench's own menu over the
-  game, drawn by the `ViceBenchNatives` plugin — so building a scene never
-  needs an alt-tab. **Record** walkthroughs, drives, camera routes you fly yourself and orbits,
-  each with preview, save-as-scene and discard, and a camera route's timeline
-  stays on screen while you build it. **Travel** to any mapped place (see
-  below). **Setup** sets vehicle, weapon, weather, wanted level and
-  invincibility — applied at once and carried onto the scenes you save.
-- Arrows move, Enter chooses, `Q`/`E` change tab, Space opens a searchable
-  vehicle/weapon list, and Esc goes back; a pad works too (d-pad, A, B and the
-  shoulder buttons once the menu is open).
-- The mouse works too: opening the menu frees the pointer, so click tabs and
-  rows, scroll the lists, and hold an arrow to run through values. On the map,
-  scroll to zoom at the pointer, drag to pan, and click a place - or any spot at
-  all - to go there. Closing the menu gives the mouse back.
-- While a benchmark runs the menu draws nothing and answers to nothing, so it
-  can't cost frames or show up in the picture; the menu key's press is
-  swallowed, so it never lands in a recording either.
-
-**Travel and the location catalog (with ViceBenchNatives)**
-- A bundled catalog of **1,899 named Leonida locations** (imported from GTADB /
-  Map GTA via `navanem/gta6-leonida-atlas`, CC BY 4.0) a scene's starting
-  position can be picked from — on the Scenes tab's **"Browse locations…"**
-  picker next to Capture Position (a two-level Region → Category list), and in
-  the in-game menu's **Travel** tab (a zoomable map with a region filter). Every row is honestly
-  labeled **Approximate** or **Confirmed**: a place is promoted to Confirmed
-  only once a run lands on it and passes the manual "in position?" gate, so
-  VIceBench earns its own confidence over time instead of claiming it upfront.
-  Unpositioned entries are muted and non-pickable — never an invented
-  coordinate. Attribution lives in a "Third-party data credits" card and
-  `THIRD_PARTY_LICENSES.md`.
-- **Teleport to a mapped place** — land on the ground there. The map data has
-  no heights, so the plugin holds you over the spot until the ground loads,
-  then puts you on top of it — on water you land on the surface, and a place
-  under a bridge or inside a building lands you on the bridge or roof. Your
-  car comes along, and the scene's start becomes where you really landed.
-- **Drive there** — next to Teleport on the map, the game's own AI driver takes
-  the car you're in by road to the spot, in one of three styles: **Calm** (obeys
-  the lights), **Fast** (weaves around traffic) or **Getaway** (no rules - it
-  keeps going as long as the police are after you). The destination is snapped to
-  the nearest road node, the car slows for the last 80 m, and any driving key
-  gives you the wheel back at once. Adapted from Kerosene's Auto Drive under its
-  MIT license.
-
-**Planning a route on the map**
-- **Click where it goes**, in the app or in the in-game menu (**Record**, **Plan a route**). The line follows the real
-  streets, the right side of a highway included. Drag a point to move it, click the line to add one in between.
-- **Drive**: a vehicle, a style and a speed. **Walk**: a pace, along the streets or the shortest way. **Fly**: the
-  camera goes like a drone, with a height to start and to end at, looking ahead, at a spot you pick, from side to side
-  or all around.
-- **Try it now** runs it once in the game without saving anything. The first flight visits the places along it to
-  measure the ground, so it clears hills and buildings.
-
-**Free camera (flythroughs)**
-- **Start a camera route** takes over the camera: fly to a view, then mark it as
-  a camera waypoint with a global hotkey (`.` by default) — no timed input is recorded,
-  just an ordered list of places. The pending scene's card is a **waypoint editor**: every
-  stop lists, so you can remove or reorder them, type or nudge the last leg's travel time
-  (`PageUp`/`PageDown`), and undo the last stop (`End`) without alt-tabbing out. The HUD
-  grows a Freecam tile (`Delete` expands it) showing the stop count, the last leg's
-  duration, and the full hotkey legend. Every hotkey is editable in App settings.
-- On playback the camera **flies the route like a drone** — through every stop without a
-  corner, gently off at the start and to rest at the end, leaning into its turns — paced by
-  the travel times you set while authoring. Scenes recorded before this release keep the
-  **configurable ease** glide they were recorded with (lower is smoother but laggier, higher
-  is snappier), so their results still compare. The world keeps simulating throughout (only
-  your character is frozen/hidden; AI and traffic are untouched). Saved freecam scenes get a
-  **Try it in the game** action (behind the row's **"…"** menu) on the Scenes tab.
-- An on-screen message confirms each action, and an F10 failsafe restores the player if
-  the app hangs mid-session.
-- **Generate Orbit Here** is a one-click built-in generator: it computes an orbit around
-  wherever you're standing (12 stops by default, radius/height/point-count overridable)
-  entirely in-app — no manual waypoint capture. A scene can also be planned straight
-  from a script or agent (map points and a speed, with the waypoints derived),
-  bypassing the recorder.
-
-**Capturing starting state automatically (optional, see Companion plugins below)**
-- Capture position, the currently-equipped weapon, and a vehicle spawned through
-  Kerosene's own Vehicle Spawner, plus weather and wanted level — then have all of it
-  reapplied automatically before every later run of that scene, instead of a manual
-  "are you in position?" confirmation or redoing trainer setup by hand each time.
-- A scene that carries a vehicle but has no Kerosene addon folder configured is
-  flagged on the Scenes tab before a run — the gap is visible upfront instead of
-  failing when the run tries to set things up; only the vehicle step is affected.
-- When a pending scene's vehicle needs Kerosene to spawn and the Requires field
-  doesn't already mention it, the card offers a one-click **Add "Kerosene"** suggestion
-  so the scene declares its dependency instead of silently failing on a machine without
-  the addon.
-- A **vehicle/weapon catalog picker** on the Scenes tab: the Vehicle/Weapon name fields
-  open a searchable, category-filterable browse list over the verified catalog (Kerosene's
-  own list, every entry carrying its in-game ID) instead of typing a name blind. Each
-  resolvable row stamps the exact item onto the scene, or **Give now**/**Spawn now** fires
-  it in-game straight away so you can confirm it's right before building the rest of the
-  scene; a row that needs Kerosene's own Capture flow shows muted with an explanation
-  instead of a dead-end click.
-- God mode is a plain checkbox (it can't be read back from the game, so it can only ever
-  be set, never captured).
-- Works without either plugin too — stage a scene by hand via your trainer's own menu
-  during recording instead, and it's just more recorded input.
-
-**Benchmarking**
-- VIceBench records CPU, GPU memory, system memory, frame time and stutter for every
-  run. CPU and RAM come from the system, GPU memory from Windows' own graphics
-  counters, and frame time from the game's window — unless you point it at Intel's
-  PresentMon for more precise, per-frame timing.
-- **NVIDIA cards report extra detail** — GPU usage %, power draw, clock speeds and
-  temperature are captured with every sample, straight from the NVIDIA driver that
-  ships with every game. When a reading isn't available it shows "n/a" instead of a
-  misleading zero. (AMD and Intel support is planned.)
-- **The boring setup is automatic**: with more than one graphics card, VIceBench picks
-  the one with the most memory; the driver version is read from Windows; and
-  PresentMon is found on its own. You can also let **App settings → Companion plugins**
-  download and install PresentMon for you.
-- **Auto-launch on Start** — hitting Start when nothing is running, on a scene
-  whose layer matches the one in effect, now launches the game itself (the same
-  relaunch machinery the layer-mismatch path already used) and starts the run
-  as soon as the game is detected, instead of stopping with "launch the game
-  first." A Dashboard banner tracks the launch and can be cancelled before the
-  run starts.
-- **Tests** — ask a question and VIceBench does the runs while you're away:
-  - *What does a setting cost?* Picks a scene and a setting, starts the game with each value,
-    and puts yours back. Also in other weather, if you like.
-  - *How much does the weather matter?* The same scene in two or more kinds of weather.
-  - *How steady are my results?* Any scenes, a few times over.
-  - *How does my PC do?* Every reference scene, back to back.
-
-  A test that was cut short carries on where it stopped.
-- **CPU- or GPU-bound verdict** — VIceBench works out whether each run was held back
-  by your CPU or your GPU, using a short rolling average so one noisy moment can't
-  flip the answer. It shows under the graph on the Dashboard and in every run's
-  summary. It's only reliable when GPU usage is being reported (NVIDIA cards); on
-  AMD/Intel, or if GPU readings drop out mid-run, it honestly says "Unknown" rather
-  than guessing from CPU usage alone.
-- **Start without asking “In position?”** (App settings toggle) skips the manual "in position?"
-  step once a scene's starting state is captured, so a whole batch of scenes runs
-  unattended.
-- Stutter ("hitch") detection is configurable — set a minimum length in milliseconds
-  and how far above the recent average counts as a hitch.
-- A small **always-on-top HUD** shows live FPS over a frame-time graph, with stutters
-  highlighted, so you don't have to alt-tab out of the game to check progress.
-  Customize it from App settings — screen corner, opacity, size, and which tiles to
-  show. A global hotkey shows or hides it from anywhere, and the keypress is swallowed
-  so it never lands in a recording.
-- **Graphics pills** on the HUD show the graphics settings the game launches with —
-  the upscaler (DLSS/FSR/XeSS and its quality tier) and frame generation — read from
-  your saved settings. A checkbox hides the row. These reflect what's configured, not
-  what's verified while the game runs.
-
-**Run history and comparison**
-- Every run is saved with its build identity (a fingerprint of the engine binary, plus
-  the version/commit when the layer folder is a source checkout, so you always know
-  exactly which build a result came from), driver version, scene, and full sample data.
-- The History list stays navigable as it grows — search by scene, runner,
-  build, driver, or GPU name, filter to one scene, or narrow to the last 7 or
-  30 days; the list stays fast even with thousands of runs.
-- Compare runs side by side — Avg FPS, 1% low, hitches, duration and driver
-  version, each shown against a baseline (green/red deltas on the numeric metrics) —
-  or flip to an overlay that plots their frame-time curves on one chart to compare
-  shape, not just the summary numbers.
-- Open any run's graph for a time-series frame-time plot and a frame-time-distribution
-  (histogram) view — per-run detail toggles, so you can see how janky one run was before
-  comparing it to another.
-- **Contaminated-run attribution** — Compare and every shareable report surface when a
-  checked run was contaminated (measured under heavy background load): a Background
-  fairness item and a per-run Contaminated pill, so a skewed comparison is explained
-  rather than silently trusted. The numbers aren't dropped — Compare and exports stay
-  "whatever you checked" — the unreliable data is just made visible.
-- Copy a run's plain-text summary, delete runs you don't want, import a run folder from
-  someone else, or bulk import/export the whole history as CSV, for sharing results or
-  analyzing them elsewhere. **Export CSV**/**Export JSON** on a single run's detail
-  panel write just that run's raw samples and summary, for a spreadsheet or script
-  that only wants one run's numbers.
-- **Regression watch** — pin any run as its scene's baseline (**Watch** on the run
-  row); later runs of that scene get a verdict against the pinned baseline in
-  the History tab's watch card, so regressions read against a pinned reference
-  instead of being judged by feel.
-- **Repeatability panel** — a History card that measures how much run-to-run noise
-  there is for every scene run two or more times: each scene's spread (how far its
-  numbers vary from run to run), toned good/warn so a noisy scene stands out. It's the
-  same noise check a test uses, surfaced per scene so you can see which scenes
-  are stable enough to trust and which need more repetitions.
-- **Shareable reports** — any run, test, or hand-picked run comparison
-  exports as a shareable PNG or a standalone HTML report, laid out like the app
-  itself, ready to paste into Discord or a forum post. Each report card carries a
-  collapsible **"Settings used"** section — the settings the run actually measured
-  under — so a shared result says exactly what it was run with, not just the headline
-  numbers. The exported HTML's frame-time chart stays interactive: a Flow/Bars/Dots
-  view toggle and a hover tooltip, with no React runtime needed.
-
-**Comparing builds, drivers and mods**
-- *Did an update change anything?* and *Something I change myself* are the tests where you make
-  the change. VIceBench keeps count of the runs for each side, and refuses one that wouldn't be
-  fair (another scene, other settings).
-- **Run N×** plays the runs a side still needs. When it has them, VIceBench moves on to the next
-  one: make the change, restart the game and carry on.
-- A result in full leads with a **headline banner** summarizing the per-arm results: a
-  likely-real difference outranks "needs more runs", which outranks "all within noise".
-- Every difference also carries a **confidence check** — a p-value and 95% confidence
-  interval computed from the raw samples — shown as a shaded band on each bar plus a
-  fine-print range, alongside (not replacing) the existing noise-band pass/fail call.
-
-**Creator settings and scene-dictated runs**
-- Every scene records the layer it was created on, and captures your full graphics
-  settings at save — so someone you share it with can reproduce your run 1:1. Your own
-  scenes always run under the settings you have now.
-- Starting a scene someone shared with you drives the whole run: close the game, apply the creator's
-  settings, relaunch the layer under them, wait for the game to attach, and put your own
-  `settings.ini` back the moment the game exits — your settings are never permanently
-  changed, and the run records which settings it actually measured under.
-- Every run also records the **settings it actually used** — the full resolved picture,
-  not just your non-default changes — so a run is reproducible down to the exact values
-  the layer used.
-
-**Settings.ini editor**
-- Every option the layer in effect actually understands, grouped, with its real
-  description and a dropdown of only the values it accepts — nothing here is
-  guessed or written down by hand; see [Vendored code](#vendored-code) below for how
-  this stays accurate without a live dependency on any layer's repo. When the game is
-  open and you stage changes, a banner says it reads them on its next start, so
-  restart after saving to use them.
-- **Raw editor for layers with no settings list** — a layer that ships no built-in
-  settings list gets a raw `settings.ini` editor instead: the file's text in a
-  monospace box, saved back exactly as-is (formatting and line endings preserved).
-  The upstream settings list stays available, so applying one switches the tab to the
-  typed editor.
-- **Checking for settings updates** (Game settings → **New settings from the layer**):
-  check the layer's upstream settings list, review the full diff (added/removed/changed
-  settings, renamed keys, before/after descriptions), and Apply only what you reviewed —
-  nothing fetched ever changes what the app writes without that explicit action. The
-  built-in copy stays the offline baseline; a layer with no built-in baseline starts from
-  an empty one, so its first check lists every upstream setting as added.
-- **Automatic freshness checks** — a background pass re-checks every layer's upstream
-  settings list every 30 minutes and surfaces a per-layer badge on the card, with a
-  notification when the active layer newly reports an update. It never writes on its
-  own; the only exception is the opt-in **auto-apply new settings** (App settings → Layer,
-  default off), which applies a built-in layer's upstream list without review
-  only when the change is purely additive (new settings only) — never mid-run, never
-  while off.
-
-**Report a problem**
-- App settings → Troubleshooting → **Make a report** puts your versions, the setup check,
-  the logs and your settings in one text, with your name and your PC's name taken out. You
-  see it and can change it, and one click copies it and opens the page to paste it in.
-- Every warning and error is also in `vicebench-error-log.txt` in VIceBench's folder,
-  crashes included.
-
-**Scene packs**
-- A shared, standard set of reference benchmark scenes for a like-for-like comparison,
-  installed alongside your own custom scenes and never overwriting them. The repo's
-  `reference-scenes/` folder ships empty: each scene has to be recorded once by playing
-  (a scene is a literal recording of real input, so it can't be generated), then it can be
-  committed and installed by everyone else via **Add scenes, The reference scenes**.
-
-**Trainer-free route path**
-- **Scout mode** — while a recording runs, the companion plugin reports the player's
-  position in the game world, and those positions are saved as route waypoints. Waypoints
-  are pure extra info (they never change the scene's fingerprint, and a recording without
-  them is still valid), so a scene carries the shape of its route; the pending-recording
-  card shows a **Drivable route · N waypoints** pill with the count.
-- **Route path diagram** — a scouted scene's waypoints draw as a small top-down map of the
-  route on the pending-recording card (the same drawing the freecam waypoint editor uses),
-  so you can see the route's shape at a glance instead of just a waypoint count. Every
-  point keeps its heading, so the path reads as a direction, not just a scatter of dots.
-- **Drive route** — a scouted scene gets a **Drive the route** item in its **…** menu
-  (**Walk the route** when it's on foot): the game's own driver takes your car along the
-  route, by road, at roughly the speed it was recorded at (clamped to a sane range, with a
-  default when the route carries no timings). Routes from a pack or planned on the map are
-  driven like that in a benchmark too.
-- **Route sources** — **Add scenes, Ready-made routes** copies bundled route files into your scene list
-  alongside your own recordings. See `route-pack/README.md`.
-
-## Companion plugins (optional)
-
-VIceBench works fully without either of these — they add the automatic
-"capture starting state, reapply it on every later run" feature, plus (from
-ViceBenchNatives) the in-game menu and the travel features described above. Both
-talk to VIceBench through a small JSON file; neither is part of the main app, and both
-are built completely separately (they run inside the game, VIceBench doesn't).
-
-- **[`vicehook-plugin/`](vicehook-plugin/)** — `ViceBenchNatives`, a standalone
-  [ViceHook](https://github.com/ACDevkit/Kerosene) plugin. It calls the game's own
-  built-in functions directly (the same mechanism Script Hook V uses for GTA V) — no
-  memory offsets, no dependency on Kerosene. Handles the in-game menu (record,
-  travel, setup), teleport-to-ground at any mapped location, AI-driven travel,
-  weather, wanted level, reading/re-equipping the currently-held weapon, and god mode.
-- **[`kerosene-addon/`](kerosene-addon/)** — `ViceBenchControl`, a small
-  [Kerosene](https://github.com/ACDevkit/Kerosene) addon (built against its public,
-  documented addon API only). Handles the one thing that genuinely needs Kerosene rather
-  than a bare function call: turning a vehicle you spawned with Kerosene's own Vehicle
-  Spawner into something VIceBench can capture and later respawn by itself.
-
-See each folder's own README for exactly what's implemented, build instructions, and —
-important for anything calling an undocumented game function — which calls are confirmed
-working in-game versus an educated guess worth testing once yourself before trusting it
-in a recorded scene.
-
-Don't want a C++ toolchain just for two optional `.asi` files? Every
-[release](https://github.com/KelboLive/VIceBench/releases) has both prebuilt and attached
-as downloads — they're built from source on every release (see
-[`.github/workflows/build-plugins.yml`](.github/workflows/build-plugins.yml)), so what you
-download is exactly what's in this repo. Each download is digitally signed, and the app
-verifies that signature before installing it. The app can fetch them for you too:
-**App settings → Companion plugins** finds the game folder, shows whether each plugin is
-already in place, and installs either one straight from the latest release with a single
-click — filling in the matching Paths field on the way. The same card installs
-**Kerosene** itself in one click: the release is downloaded, verified, and dropped beside
-the layer.
-
-## Getting started
-
-Installing a release instead of building? [docs/quickstart.md](docs/quickstart.md)
-covers install, first run, first benchmark, and the optional companion
-plugins. Building from source:
-
-1. Build the frontend first (`npm ci && npm run build` in `frontend/`), then
-   `cargo tauri build` from `src-tauri/` (Rust 1.88+, plus the
-   [Tauri CLI](https://v2.tauri.app/start/prerequisites/)). The resulting
-   binary is `vicebench`.
-2. Run it once. The **getting-started strip** walks you through the setup
-   steps below with links that jump straight to each step; dismiss it any time. It auto-detects
-   whichever layer's folder it can find (VODKA first); if it guesses wrong or
-   finds nothing, point **App settings → Layer** at the layer you use and set
-   its folder (VODKA Continued's, larp-more-better's, LARPCity's or Darner's) so it can find
-   `settings.ini` automatically. For any other layer, add an entry to
-   `layers.json` in VIceBench's folder (install markers let it auto-detect, or set
-   **settings.ini override** under Advanced paths). See
-   [docs/benchmark.md](docs/benchmark.md#describing-another-layer-in-layersjson).
-3. Record a scene on the **Scenes** tab, import one someone shared with you, or install
-   the reference pack if this build ships one.
-4. Set a benchmark duration and hit Start on the **Dashboard** tab.
-5. Compare runs on the **History** tab.
-
-Building either companion plugin is a separate, later step — see their own READMEs.
+- **New game settings:** every 30 minutes it looks whether a layer has added any.
+- **A new VIceBench:** once when it starts. You can turn that off, and nothing installs until you say so.
+- **Downloads you ask for:** Kerosene and PresentMon are checked against a known fingerprint before
+  they're installed. The two companion plugins come with VIceBench.
 
 ## Documentation
 
-- [`docs/quickstart.md`](docs/quickstart.md) — install, first run, first benchmark, and
-  wiring in the companion plugins, start to finish.
-- [`docs/benchmark.md`](docs/benchmark.md) — the full user-facing walkthrough: recording,
-  running, reading a comparison, the live HUD, trimming pauses, bulk import/export,
-  verifying a comparison is fair, regression watch, shareable reports, running tests,
-  the companion plugins' automatic scene setup, and the in-game menu.
-- [`docs/scene-pack.md`](docs/scene-pack.md) — building and sharing a reference scene
-  pack.
-- [`docs/kerosene-integration-proposal.md`](docs/kerosene-integration-proposal.md) — the
-  design history behind the companion plugins: what was tried, what turned out to be
-  unnecessary, and what's still an open proposal upstream.
+| For playing | For building |
+| --- | --- |
+| [Quick start](docs/quickstart.md) | [Contributing](CONTRIBUTING.md), with how to build it |
+| [Guide](docs/benchmark.md), everything it can do | [All documentation](docs/README.md) |
+| [Reference scenes](docs/scene-pack.md) | [`ViceBenchNatives`](vicehook-plugin/README.md), the plugin behind the in-game menu |
+| [What's new](CHANGELOG.md) | [`ViceBenchControl`](kerosene-addon/README.md), the Kerosene addon for vehicles |
 
-Engineering docs:
+**Something not working?** Use **App settings → Troubleshooting → Make a report**, then
+[open an issue](https://github.com/KelboLive/VIceBench/issues/new/choose) and paste it in.
 
-- [`docs/rehearsal.md`](docs/rehearsal.md) — the contract-change rehearsal harness: a stub
-  world that satisfies everything the app expects from a layer, so a change shows up as a
-  loud test failure instead of a mystery on the first real run.
-- [`docs/tradeoffs.md`](docs/tradeoffs.md) — deliberate design decisions a code review
-  might flag as "should be refactored", with the reasoning for each.
+## Credits and license
 
-## Vendored code
+Map: [gtadb.org](https://map.gtadb.org), CC BY 4.0, recolored. Places come from the same project, by way
+of [gta6-leonida-atlas](https://github.com/navanem/gta6-leonida-atlas). Vehicles and weapons are from
+[Kerosene](https://github.com/ACDevkit/Kerosene), as is the driving. The details are in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-`src-tauri/src/vendor/settings_registry.rs`, `src-tauri/src/vendor/larp_more_better_settings_registry.rs`
-and `src-tauri/src/vendor/larp_settings_registry.rs` are manually-synced snapshots of
-VODKA Continued's, larp-more-better's and LARPCity's own `crates/larp-game/src/settings.rs` — the list of
-every settings.ini option each layer understands, including where each setting lives in the
-game's own settings data. They're included so the settings.ini editor keeps working without
-needing any layer's engine tree at build time, at the cost of a manual re-copy if that
-layer's own list changes. See each file's own header before relying on it being current; to
-check whether an upstream list has changed since the copy, run
-`node tools/check-vendor-sync.mjs` (see [tools/README.md](tools/README.md)).
-
-## Privacy
-
-**Your data stays on your machine.** VIceBench has no account, no telemetry, and
-no analytics — your scenes, settings, run history, and benchmark results are
-written to local files on your machine and are never uploaded anywhere. Nothing
-you record or configure is sent off your machine.
-
-The app makes network calls in three situations, and all are plain downloads of
-public files that send nothing of yours:
-
-- **A background settings-update check.** Every 30 minutes a background pass
-  fetches each layer's upstream settings list — from the public `vicebench-feed`
-  JSON when it's fresh, otherwise the layer's own upstream file — to see whether
-  it has changed, and surfaces a badge on the settings card. It never changes your
-  settings on its own: review-then-apply stays the only path that writes, unless you
-  opt in to auto-apply new settings (App settings → Layer), which applies only
-  brand-new settings and never mid-run.
-- **A look for a new VIceBench.** Once at startup it asks GitHub for the latest release.
-  Nothing is downloaded or installed until you click **Update and restart**, and then only
-  if it's signed with VIceBench's own key. Turn it off under App settings → Updates.
-- **Downloads you trigger.** The **Companion plugins**, **Kerosene addon**, and
-  **PresentMon** (fetched from GitHub releases when you click install — each verified
-  against its pinned checksum, the plugins also against a digital signature), and the
-  manual **"check for updates"** settings fetch.
-
-Everything else is local: the filesystem auto-detection that locates your layer's
-install folder, the frame-time and hardware capture, and the input recording and
-replay never leave your machine.
-
-## Contributing
-
-Bug reports, native-call corrections, and small PRs are welcome — see
-[CONTRIBUTING.md](CONTRIBUTING.md).
-
-## License
-
-GPL-3.0-or-later — see [LICENSE](LICENSE).
+VIceBench is free software under the [GPL-3.0 or later](LICENSE). It isn't connected to Rockstar Games,
+Take-Two or Microsoft.
