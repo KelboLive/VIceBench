@@ -1,5 +1,9 @@
 # Proposal: deterministic Kerosene control for VIceBench
 
+> **Kept as history.** Most of what it asks for turned out to be possible without it, through the two plugins
+> VIceBench has now: [ViceBenchNatives](../vicehook-plugin/README.md) and
+> [ViceBenchControl](../kerosene-addon/README.md).
+
 **Status:** design/RFC, not implemented. Written after reading Kerosene's actual source
 (`ACDevkit/Kerosene`, commit `04aca3f`), not just its README, to replace an earlier,
 too-pessimistic conclusion ("Kerosene has no scripting API of any kind") with what's

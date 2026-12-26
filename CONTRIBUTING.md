@@ -5,13 +5,11 @@ PRs are all genuinely useful here.
 
 ## Ways to help
 
-- **Bug reports.** Open an issue. Include what you expected, what happened,
-  and the toast/warning text if VIceBench showed one — it's usually specific
-  about what went wrong. Even better, attach the exported error log
-  (**App settings → Error log → Export…**): every warning, error and panic the
-  app hit lands in it. If it's about a benchmark run, mention your runner
-  (VODKA, larp-more-better, LARPCity, or a custom layer from `layers.json`)
-  and game version; frame-time capture depends on both.
+- **Bug reports.** In VIceBench, use **App settings → Troubleshooting → Make a
+  report**, then [open an issue](https://github.com/KelboLive/VIceBench/issues/new/choose)
+  and paste it in. The report has your versions, your layer, a check of your setup
+  and the last errors, with your name taken out. Say what you did and what you
+  expected instead.
 - **Confirming or correcting a native call.** `vicehook-plugin/README.md`
   flags which calls are confirmed working in-game versus an educated guess.
   If you've tested one yourself, a PR (or even just an issue) updating that
@@ -55,19 +53,10 @@ exist. If you change the description on github.com, update that file in the
 same change (or edit the file and run
 `node tools/check-repo-description.mjs --fix` to push it to GitHub).
 
-There are `#[cfg(test)]` unit tests in the Rust backend — window_util,
-settings_ini, presentmon, app, input_macro, run_record, ab_test, error_log,
-registry_update, launch, settings_apply, the weapon and vehicle catalogs,
-regression watch and repeatability, the contract check, the startup game
-scan, the Kerosene installer, the layer registry (built-ins and runtime
-`layers.json` layers),
-the runtime registry loader, the raw settings editor, checkpoint resolution,
-the route compiler and drive, the route pack, the run matrix, the collector
-contract, and the vendored settings registries - and `cargo test` from
-`src-tauri/` runs them (currently 964 unit tests, plus 3 ignored and a 3-test
-end-to-end rehearsal). What they can't cover is the
-hardware-in-the-loop side: this is a
-Windows app that talks to real hardware and a real game process, which
+`cargo test` from `src-tauri/` runs the Rust tests (currently 964 unit tests,
+plus 3 ignored and a 3-test end-to-end rehearsal), and `npm test` from
+`frontend/` those of the interface. What they can't cover is the
+hardware-in-the-loop side: this is a Windows app that talks to real hardware and a real game process, which
 doesn't lend itself to unit tests. A PR that touches benchmark capture, the
 input macro recorder, or either plugin is easiest to review with a short
 note on how you tested it (even "ran a 30s scene before/after, numbers
@@ -121,7 +110,9 @@ and the screenshots are the first thing a new user sees.
    style of the existing entries. The CHANGELOG is written at release time,
    not during incremental work.
 5. **Docs sweep.** Audit `README.md`, `docs/quickstart.md`, `docs/benchmark.md`,
-   `CONTRIBUTING.md`, and `tools/README.md` against the release's commits:
+   `CONTRIBUTING.md`, and `tools/README.md` against the release's commits. The
+   README says what VIceBench is and stays short; how things work goes in
+   `docs/benchmark.md`, once. Then
    update feature descriptions, screenshot captions, settings-card names, and
    any hard-coded counts (command counts, test counts) that have drifted. If
    the release changes what the app is, update the repo's About description
@@ -141,6 +132,30 @@ and the screenshots are the first thing a new user sees.
    installers and plugin downloads to it. If the attach fails, the release
    body gets marked automatically; the fix lives in
    `.github/workflows/build-app.yml`.
+8. **Back it up.** When CI has attached everything, run the backup below, so that
+   the installers are in it too.
+
+## The backup
+
+GitHub isn't the only place VIceBench lives. **Everything pushed here is also kept
+in a full copy on a maintainer's own computer**, so the project carries on if the
+page ever goes down. That's a rule, for people and for coding agents alike:
+
+- After a push, a merge or a release, run
+
+  ```
+  node tools/backup.mjs <backup folder>
+  ```
+
+  or be sure that the scheduled one does it.
+- It isn't done until it says `Backed up to`. If it doesn't, say so.
+- Never prune, clean up or rewrite the backup. The script only adds: what's deleted
+  or rewritten on GitHub stays in it.
+- Nothing secret goes in it. Signing keys and tokens are kept elsewhere, and they
+  need a safe copy of their own.
+
+What it holds, and how to bring the project back from it, is at the top of
+[`tools/backup.mjs`](tools/backup.mjs).
 
 ## License
 

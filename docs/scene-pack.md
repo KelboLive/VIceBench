@@ -1,4 +1,7 @@
-# Reference benchmark scene pack
+# Reference scenes
+
+**Nobody has recorded these yet**, so **Add scenes, The reference scenes** has nothing to add so far. This is
+how to make them. If you'd like to be the one, [say so in an issue](https://github.com/KelboLive/VIceBench/issues).
 
 Three scenes meant to be recorded once (by anyone) and then shared as a
 canonical set, so "run the Mayhem scene" means the same workload for
@@ -6,8 +9,7 @@ every build and every contributor. Each targets a different part of the
 engine, so don't average their results together in Compare — a build
 that helps Driving might do nothing for Crowd.
 
-All three assume a shared `bookmarks.txt` (see `docs/benchmark.md`'s
-Kerosene section) so "teleport to X" resolves to the same coordinate
+All three assume a shared `bookmarks.txt` (see [Using a trainer in a recording](benchmark.md#using-a-trainer-in-a-recording)) so "teleport to X" resolves to the same coordinate
 for everyone. Record each with a fixed, documented weather/time preset
 so lighting doesn't add its own variance.
 
@@ -117,14 +119,14 @@ once each, with VIceBench's recorder running in the background.
 
 Once one of these three (or any other candidate) is actually recorded,
 drop its saved `<Name>.vmacro.json` into `reference-scenes/` at the
-repo root and commit it (see `reference-scenes/README.md`). Anyone
-running VIceBench can then pull it in with **Install Reference Scene
-Pack** on the Scenes tab — it adds the bundled scenes to whatever
+repo root and commit it (see [the folder's page](../reference-scenes/README.md)). Anyone
+running VIceBench can then pull it in with **Add scenes, The reference
+scenes** on the Scenes tab — it adds the bundled scenes to whatever
 they've already recorded themselves, rather than replacing them, so
 custom and reference scenes live side by side.
 
 Routes — the trainer-free path — have their own parallel pack: see
-`route-pack/README.md`, installed via **Add scenes, Ready-made routes** on the
+[route-pack](../route-pack/README.md), installed via **Add scenes, Ready-made routes** on the
 Scenes tab. Route files are generated/bundled waypoint lists rather than
 recorded input, so they sit alongside the recorded reference scenes
 above without sharing their recording workflow.

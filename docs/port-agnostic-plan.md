@@ -1,12 +1,13 @@
-# Port-agnostic benchmarking plan
+# Benchmarking any layer: the plan
 
-A roadmap for making ViceBench benchmark **any port / compatibility layer that
+> **Kept as history.** All of it is built, and since then VODKA became VODKA Continued and Darner was built in.
+> For how layers work today, see [Describing another layer](benchmark.md#describing-another-layer-in-layersjson).
+> The "untracked" design notes it mentions were never published.
+
+A roadmap for making VIceBench benchmark **any port / compatibility layer that
 runs the game**, instead of a hard-coded set — and for folding in the ideas
 worth borrowing from [VIrage](https://github.com/VIrage-bench/VIrage), a
 port-agnostic benchmark harness for the same title.
-
-This is a plan, not committed work. Nothing here changes the measurement core,
-which is already port-agnostic.
 
 ## Status
 
@@ -22,7 +23,7 @@ which is already port-agnostic.
   starts from an empty baseline when no vendored registry exists.
 - **Phase 2 — shipped** (PR #11): scene-setup dependencies are flagged upfront.
   The two-swappable-providers premise below didn't match the code —
-  ViceBenchNatives is already the trainer-free path, and the Kerosene addon is
+  VIceBenchNatives is already the trainer-free path, and the Kerosene addon is
   complementary, not interchangeable — so Phase 2 landed as the concrete
   dependency the app enforces: a scene carrying a vehicle with no Kerosene
   addon folder configured is flagged in the Scenes tab before a run, instead of
@@ -37,7 +38,7 @@ which is already port-agnostic.
 - **Phase 4 — shipped** (reproducibility discipline): scene fingerprinting
   (`Macro::scene_fingerprint`, a blake3 over input + route + start state, kept
   separate from `content_hash`) as the comparability gate, contaminated-run
-  detection from background load (a self-throttling sampler, ViceBench and the
+  detection from background load (a self-throttling sampler, VIceBench and the
   game excluded from the sum, a `contaminated` flag that drops a run from A/B,
   drift and repeatability comparisons), and per-pass measurement windows (the
   sample series split into four timestamp-quartile segments with per-segment
@@ -52,14 +53,14 @@ which is already port-agnostic.
 
 ## Goal
 
-Invert the current relationship between ViceBench and the game's layers:
+Invert the current relationship between VIceBench and the game's layers:
 
-- **Originally:** ViceBench knew three specific layers (VODKA, larp-more-better,
+- **Originally:** VIceBench knew three specific layers (VODKA, larp-more-better,
   LARPCity) and its scene setup rode Kerosene specifically. Adding a layer
   meant editing code in several places.
 - **Aim:** the **measurement core is the product**; the layer and the scene
   setup are pluggable details. A new port should work by describing it, not by
-  patching ViceBench.
+  patching VIceBench.
 
 ## What is already port-agnostic
 
@@ -140,7 +141,7 @@ edit the enum." The three built-ins must behave exactly as they do now.
 
 **Phase 2 — Scene-setup dependencies, flagged where they bite.** The original
 plan here — two swappable `SceneProvider`s (Kerosene vs trainer-free) — didn't
-match the code: ViceBenchNatives is already the trainer-free path (standalone
+match the code: VIceBenchNatives is already the trainer-free path (standalone
 ViceHook plugin), and the Kerosene addon is complementary (vehicle capture /
 respawn only). They compose in a fixed order at checkpoint apply, not
 interchangeably, so a trait with one composition would be speculative — it stays
@@ -167,7 +168,7 @@ per-pass measurement windows. This strengthens the existing regression watch
 and noise-band work rather than replacing it.
 
 **Phase 5 — Collector contract (optional).** Adopt VIrage's `metrics/*.jsonl`
-contract so a third-party probe can attach to a run without touching ViceBench
+contract so a third-party probe can attach to a run without touching VIceBench
 code: one JSON object per line, a producer-defined metric name, a finite value,
 and monotonic nanosecond timestamps.
 
@@ -187,7 +188,7 @@ and monotonic nanosecond timestamps.
 
 - **Not dropping Kerosene.** It stays the richest scene provider; the goal is
   to make it optional, not gone.
-- **Not requiring VIrage's DLL.** ViceBench's input-macro path is already
+- **Not requiring VIrage's DLL.** VIceBench's input-macro path is already
   trainer-free, so the trainer-free route does not need VIrage's injection.
 - **Not changing the measurement core.** PresentMon frame timing is already
   port-agnostic and stays as it is.

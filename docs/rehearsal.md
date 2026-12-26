@@ -1,6 +1,6 @@
 # Rehearsal harness
 
-Every external contract ViceBench depends on — the target process name, the
+Every external contract VIceBench depends on — the target process name, the
 window-caption stats marker, the companion-plugin file protocol, the
 `settings.ini` location under the launcher's data folder — is a pinned guess
 until the real game ships. When one of those guesses drifts, the app doesn't

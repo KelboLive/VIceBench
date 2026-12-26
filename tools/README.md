@@ -1,17 +1,34 @@
-# ViceBench asset tooling
+# VIceBench tools
 
-Scripts that regenerate every committed image under `assets/screenshots/`, plus
-tooling for the vendored settings registries (on-demand drift check, automated
-re-sync, weekly CI), the app version (one-command bump across all six version
-spots), the generated frontend API (scrape the Rust command surface, emit the
-invoke wrappers + wire types), the repo's public face (About-description sync
-+ README reference check, every-push CI), the workflow files themselves (four
-narrow lint checkers riding the same every-push CI), the full pre-commit gate
-(one command running every check CI runs), a dependency-free smoke test that
-launches the built app and checks it stays alive and opens its window, and a
-rehearsal harness that exercises the whole benchmark pipeline against a stub
-layer when the game isn't installed. A clean clone can produce identical
-assets without any temp-dir leftovers.
+Scripts for the chores around VIceBench. All are plain Node and run from a clean
+clone, except the ones that take pictures.
+
+| To | Run |
+| --- | --- |
+| Check everything before a commit | [`gate.mjs`](#the-full-gate) |
+| Keep a copy of the whole project | [`backup.mjs`](#backup) |
+| Take the screenshots again | [`capture.mjs` and friends](#scripts) |
+| Raise the version | [`bump-version.mjs`](#version-bump) |
+| Update the interface's list of commands | [`gen-api.mjs`](#api-codegen) |
+| Compare the layers' settings with ours | [`check-vendor-sync.mjs`, `sync-vendor.mjs`](#vendor-sync) |
+| Check the About text and README links | [`check-repo-description.mjs`](#repo-meta-check) |
+| Check the workflow files | [the lint checkers](#workflow-lint) |
+| Start the built app and see that it stays up | [`smoke-app.mjs`](#app-smoke-test) |
+| Run a whole benchmark without the game | [`rehearsal.mjs`](#rehearsal-harness) |
+
+## Backup
+
+`backup.mjs` keeps a full copy of the project somewhere that isn't GitHub: every
+branch, tag and pull request, every release with its installers, the issues and the
+settings feed.
+
+```powershell
+node tools/backup.mjs D:\VIceBench-backup.git
+```
+
+It only adds. When GitHub doesn't answer, or doesn't have the project any more,
+the copy stays as it is. A run with nothing new takes seconds, so it can run every
+hour. The rule that goes with it is in [CONTRIBUTING.md](../CONTRIBUTING.md#the-backup).
 
 ## Prerequisites
 
@@ -31,7 +48,7 @@ scripts.
 
 | Script | Regenerates | Notes |
 | --- | --- | --- |
-| `capture.mjs` | `dashboard.png`, `scenes.png`, `history.png`, `tests.png`, `game-settings.png`, `app-settings.png`, `hud.png` | All six app tabs at 1600x900 in demo mode, plus the HUD element shot from `hud.html`. |
+| `capture.mjs` | `dashboard.png`, `scenes.png`, `history.png`, `tests.png`, `game-settings.png`, `app-settings.png`, `map.png`, `hud.png` | All six app tabs at 1600x900 in demo mode, the map with a drive on it, and the HUD element shot from `hud.html`. |
 | `recapture-appsettings.mjs` | `app-settings.png` | Same tab, but scrolled so the "HUD overlay" card is framed at the top — matches the committed shot. |
 | `recapture-gamesettings.mjs` | `game-settings.png` | Standalone re-capture of the game-settings tab with the same demo flow. |
 | `capture-social.mjs` | `social-preview.png` | Renders `social-preview.html` (the source of the card) at 1280x640, deviceScaleFactor 1. |
@@ -73,19 +90,24 @@ Minor anti-aliasing differences can still appear across Chrome versions.
 
 ## GitHub social preview
 
-`social-preview.png` is committed for local/README use, but the **live** GitHub
+`social-preview.png` is the picture on top of the README, but the **live** GitHub
 social preview must be uploaded manually: repository **Settings → General →
 Social preview**. Re-run `capture-social.mjs` after any tagline/branding change,
 then upload the regenerated PNG.
 
 ## Vendor sync
 
+The files in `src-tauri/src/vendor/` are copies of the lists of settings that
+VODKA Continued, larp-more-better and LARPCity publish. They're copied so that
+VIceBench builds, and its settings editor works, without any layer's own code. Darner
+describes its settings in its own file, so it needs none.
+
 `check-vendor-sync.mjs` compares the three hand-copied settings registries under
 `src-tauri/src/vendor/` against the upstream runner-repo files they were copied
 from (`crates/larp-game/src/settings.rs` in VODKA, LARPCity, and
 larp-more-better). It fetches the upstream file at a git ref you supply (via
 GitHub raw, or the Gitea mirrors for VODKA and LARPCity, using Node's built-in `fetch` —
-no dependencies) and diffs it against the local copy, ignoring the ViceBench
+no dependencies) and diffs it against the local copy, ignoring the VIceBench
 provenance note at the top of each file and CRLF/LF line-ending differences.
 It reports added/removed lines as diff hunks and exits non-zero if any drift
 is found.
@@ -93,7 +115,7 @@ is found.
 The upstream repo slugs live in the `SOURCES` config map in `vendor-sources.mjs`
 (shared by this script and `sync-vendor.mjs`); they are best-effort
 identification, **not pinned provenance** — no
-upstream commit is recorded anywhere in ViceBench, so you supply the repo and
+upstream commit is recorded anywhere in VIceBench, so you supply the repo and
 ref (via CLI flags or by editing the map) each time you check.
 
 ```powershell
@@ -124,7 +146,7 @@ a full `--url` (e.g. `.../raw/commit/<sha>/...`).
 ### Re-sync with `sync-vendor.mjs`
 
 `sync-vendor.mjs` performs the re-sync the check above only detects: it
-reconstructs each vendored file as `[existing ViceBench provenance //! note] +
+reconstructs each vendored file as `[existing VIceBench provenance //! note] +
 [upstream header block + body]`, applying the known deviations (LARPCity drops
 the trailing `locale_tests` module — stripped from the `#[cfg(test)]` line
 immediately preceding `mod locale_tests` through EOF). CRLF endings are
