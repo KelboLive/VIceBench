@@ -618,6 +618,11 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                 let _ = handle.emit("app-state-changed", ());
             }
 
+            // Files can come and go without VIceBench.
+            if crate::plugin_need::refresh(&app) {
+                let _ = handle.emit("app-state-changed", ());
+            }
+
             if waiting && !game_open {
                 if let Err(e) = crate::commands::install_everything(&app) {
                     crate::commands::lock_app(&app).notify(e, MessageKind::Error);

@@ -16,6 +16,7 @@
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "setup_waiting": false,
+        "plugin_need": null,
         "config": {
           "auto_apply_additive": false,
           "auto_confirm_checkpoint": false,
@@ -232,6 +233,7 @@
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "setup_waiting": false,
+        "plugin_need": null,
         "config": {
           "auto_apply_additive": false,
           "auto_confirm_checkpoint": false,
@@ -826,6 +828,7 @@
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "setup_waiting": false,
+        "plugin_need": null,
         "config": {
           "auto_apply_additive": false,
           "auto_confirm_checkpoint": false,

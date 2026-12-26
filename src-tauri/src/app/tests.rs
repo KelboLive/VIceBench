@@ -2576,6 +2576,7 @@ fn wire_onboarding() -> crate::telemetry::OnboardingState {
 fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
     let idle = crate::commands::AppState {
         setup_waiting: false,
+        plugin_need: None,
         config: AppConfig::default(),
         hardware: wire_hardware(),
         runner: crate::commands::RunnerInfo {
@@ -2659,6 +2660,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
     };
     let run_active = crate::commands::AppState {
         setup_waiting: false,
+        plugin_need: None,
         config: run_active_config,
         hardware: wire_hardware(),
         runner: crate::commands::RunnerInfo {
@@ -2758,6 +2760,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
 
     let suite_active = crate::commands::AppState {
         setup_waiting: false,
+        plugin_need: None,
         config: AppConfig::default(),
         hardware: wire_hardware(),
         runner: crate::commands::RunnerInfo {

@@ -44,6 +44,7 @@ pub mod location_confirmations;
 pub mod metrics;
 pub mod only_one;
 pub mod plugin_install;
+pub mod plugin_need;
 pub mod presentmon;
 pub mod presentmon_install;
 pub mod process_util;

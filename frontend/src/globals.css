@@ -753,6 +753,21 @@ button.pill.pill-link:hover { filter: brightness(1.25); text-decoration: underli
   transition: background 0.15s;
 }
 
+.setup-hint .hint-later {
+  flex: none;
+  font: inherit;
+  font-size: 15px;
+  color: var(--muted);
+  background: none;
+  border: none;
+  padding: 11px 6px;
+  cursor: pointer;
+}
+
+.setup-hint .hint-later:hover { color: var(--text); }
+
+.setup-hint .hint-cta:disabled { opacity: 0.6; cursor: default; }
+
 .setup-hint .hint-cta:hover {
   background: var(--accent-hi);
 }
@@ -2269,6 +2284,7 @@ input[type="checkbox"]:focus-visible,
 .tab:focus-visible,
 .hitch:focus-visible,
 .setup-hint .hint-cta:focus-visible,
+.setup-hint .hint-later:focus-visible,
 .toast:focus-visible,
 .scene-item:focus-visible {
   outline: 2px solid var(--accent);

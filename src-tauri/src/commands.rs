@@ -84,6 +84,8 @@ pub struct AppState {
     pub config: AppConfig,
     /// An install is waiting for the game to close, and then finishes itself.
     pub setup_waiting: bool,
+    /// What the plugins of the layer in effect need, if anything.
+    pub plugin_need: Option<crate::plugin_need::PluginNeed>,
     pub hardware: HardwareInfo,
     pub runner: RunnerInfo,
     pub scenes: Vec<SceneRow>,
@@ -727,6 +729,7 @@ fn snapshot(app: &App) -> AppState {
     AppState {
         config: app.config.clone(),
         setup_waiting: app.setup_waiting,
+        plugin_need: app.plugin_need.clone(),
         hardware: app.hardware.clone(),
         runner: RunnerInfo {
             pick: app.config.runner,

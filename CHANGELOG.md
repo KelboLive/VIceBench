@@ -12,6 +12,8 @@ every release is tagged `vX.Y.Z` and published on
 - **Darner is built in.** VIceBench finds it by itself, checks its folder, and starts it for a run. Start the
   game with it once while VIceBench is open: it remembers how. Game settings has menus for the
   settings Darner describes in its own file.
+- **VIceBench says when a layer needs its plugins again**, and installs them with one click: after a change of layer, when
+  part of Kerosene is missing, when they're from another version, or when Darner would load two sets of them.
 - **VODKA Continued takes over from VODKA**, which was shut down. Its new program and launcher are recognised, and its
   settings list comes from the new project. A folder with the last VODKA in it still works, and your scenes and past
   runs carry on.

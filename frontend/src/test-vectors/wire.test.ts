@@ -538,6 +538,7 @@ const graphicsShape: GraphicsConfig = {
 const appStateShape: AppState = {
   config: appConfigShape,
   setup_waiting: false,
+  plugin_need: null,
   hardware: hardwareShape,
   runner: runnerInfoShape,
   scenes: [sceneRowShape],

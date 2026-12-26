@@ -119,7 +119,7 @@ pub fn in_place(mods_dir: &Path) -> bool {
 
 /// Whether there's something that loads the plugins in this folder. Without it
 /// they can all be there and the game never knows.
-fn gets_loaded(mods_dir: &Path) -> bool {
+pub(crate) fn gets_loaded(mods_dir: &Path) -> bool {
     let Some(loader) = loader_dir(mods_dir) else {
         return false;
     };
