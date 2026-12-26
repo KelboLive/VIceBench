@@ -57,6 +57,43 @@ const HEARD_TIMEOUT: Duration = Duration::from_secs(10);
 /// This lock makes them run one at a time.
 static COMMAND_LOCK: Mutex<()> = Mutex::new(());
 
+/// Nothing came back from the game.
+#[derive(Debug)]
+struct NoAnswer {
+    /// The plugin took the command, so it's there.
+    heard: bool,
+    says: String,
+}
+impl std::fmt::Display for NoAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.says)
+    }
+}
+impl std::error::Error for NoAnswer {}
+
+/// Whether the plugin in the game answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answers {
+    Yes,
+    /// It's there, but the game isn't running its plugins now, as in a menu.
+    Later,
+    No,
+}
+
+/// Asks the plugin something harmless.
+pub fn answers(plugin_dir: &Path) -> Answers {
+    let ask = json!({"action": "get_position"});
+    match send_command(plugin_dir, &ask, DEFAULT_TIMEOUT) {
+        Ok(_) => Answers::Yes,
+        Err(e) => match e.downcast_ref::<NoAnswer>() {
+            // Saying it can't is an answer. So is one that can't be read.
+            None => Answers::Yes,
+            Some(NoAnswer { heard: true, .. }) => Answers::Later,
+            Some(_) => Answers::No,
+        },
+    }
+}
+
 /// Writes `command` as `vicebench-command.json` in `plugin_dir`, polls for
 /// `vicebench-result.json` to appear, parses and returns it, then deletes
 /// both files. An error here means the plugin reported `"ok": false` itself
@@ -70,28 +107,38 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
     // panic in one call doesn't brick every later call.
     let _guard = COMMAND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if !plugin_dir.is_dir() {
-        bail!(
-            "the ViceBenchNatives plugin folder doesn't exist: {}",
-            plugin_dir.display()
-        );
+        bail!(NoAnswer {
+            heard: false,
+            says: format!(
+                "the ViceBenchNatives plugin folder doesn't exist: {}",
+                plugin_dir.display()
+            ),
+        });
     }
     let command_path = plugin_dir.join(COMMAND_FILE);
     let result_path = plugin_dir.join(RESULT_FILE);
     let ack_path = plugin_dir.join(ACK_FILE);
-    // A stale result/ack from an earlier, unrelated call would otherwise
-    // masquerade as this command's own answer -- confirm removal actually
-    // took rather than ignoring a transient failure (e.g. antivirus briefly
-    // holding the file open).
-    crate::store_util::clear_stale_file(&result_path, Duration::from_millis(200))
-        .context("clearing a stale result from an earlier call")?;
-    crate::store_util::clear_stale_file(&ack_path, Duration::from_millis(200))
-        .context("clearing a stale ack from an earlier call")?;
+    let post = || -> Result<()> {
+        // A stale result/ack from an earlier, unrelated call would otherwise
+        // masquerade as this command's own answer -- confirm removal actually
+        // took rather than ignoring a transient failure (e.g. antivirus briefly
+        // holding the file open).
+        crate::store_util::clear_stale_file(&result_path, Duration::from_millis(200))
+            .context("clearing a stale result from an earlier call")?;
+        crate::store_util::clear_stale_file(&ack_path, Duration::from_millis(200))
+            .context("clearing a stale ack from an earlier call")?;
 
-    // Atomic (tmp + rename), same as the result/ack side: the plugin polls
-    // this exact path on its own timer, so a plain write leaves a window
-    // where it could read a partially-written command.
-    crate::store_util::write_atomic(&command_path, &serde_json::to_vec(command)?)
-        .with_context(|| format!("writing {}", command_path.display()))?;
+        // Atomic (tmp + rename), same as the result/ack side: the plugin polls
+        // this exact path on its own timer, so a plain write leaves a window
+        // where it could read a partially-written command.
+        crate::store_util::write_atomic(&command_path, &serde_json::to_vec(command)?)
+            .with_context(|| format!("writing {}", command_path.display()))?;
+        Ok(())
+    };
+    post().map_err(|e| NoAnswer {
+        heard: false,
+        says: format!("{e:#}"),
+    })?;
 
     let started = Instant::now();
     loop {
@@ -152,18 +199,24 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
                             .unwrap_or_else(|| format!("{secs} unix seconds"))
                     });
                 let _ = std::fs::remove_file(&ack_path);
-                bail!(
-                    "ViceBenchNatives consumed the command{} but never returned a result within {:.1}s — is the game paused, or is the plugin stuck or crashed?",
-                    consumed_at
-                        .map(|t| format!(" (ack at {t})"))
-                        .unwrap_or_default(),
-                    timeout.as_secs_f32()
-                );
+                bail!(NoAnswer {
+                    heard: true,
+                    says: format!(
+                        "ViceBenchNatives consumed the command{} but never returned a result within {:.1}s — is the game paused, or is the plugin stuck or crashed?",
+                        consumed_at
+                            .map(|t| format!(" (ack at {t})"))
+                            .unwrap_or_default(),
+                        timeout.as_secs_f32()
+                    ),
+                });
             }
-            bail!(
-                "the game didn't answer in {:.0} seconds. It needs the VIceBench plugin. Install it in App settings. If it's installed, restart the game",
-                started.elapsed().as_secs_f32()
-            );
+            bail!(NoAnswer {
+                heard: false,
+                says: format!(
+                    "the game didn't answer in {:.0} seconds. It needs the VIceBench plugin. Install it in App settings. If it's installed, restart the game",
+                    started.elapsed().as_secs_f32()
+                ),
+            });
         }
         thread::sleep(POLL_INTERVAL);
     }

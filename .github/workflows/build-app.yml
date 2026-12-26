@@ -263,6 +263,12 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked
 
+      # Whether "Check my setup" still understands what PresentMon says, with
+      # and without the right to record frames.
+      - name: Try the real PresentMon
+        working-directory: src-tauri
+        run: cargo test --locked --lib the_real_one -- --ignored
+
       # Rust coverage (cargo-llvm-cov) moved to a scheduled nightly workflow
       # (.github/workflows/nightly-coverage.yml). It's an informational-only
       # signal, and the instrumented test run measured ~5 min on the last main

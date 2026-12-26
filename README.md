@@ -79,12 +79,10 @@ GPU, driver, settings) varies.
   installing your first scene, and running your first benchmark — with an
   "N of M done" progress readout. Every step jumps straight to the exact card
   or row it needs, and the strip never blocks the app.
-- A **Layer check** (App settings → Layer check) — VIceBench checks your
-  install folder against what it expects for your layer (the folder marker, the
-  launcher it would spawn, and where `settings.ini` resolves), so a layer that has
-  changed shows up as visible warnings instead of silently misbehaving. The
-  runtime contracts — the process name and the on-screen stats marker — can only
-  be verified with the game running and are deliberately not claimed here.
+- **Check my setup** (App settings → Troubleshooting) — tries out everything a
+  benchmark needs: the layer's files, the game's settings, the plugins, saving,
+  frame times, the graphics card, and with the game running whether it answers.
+  What doesn't work is explained in plain words, with a button that fixes it.
 - Every "in App settings" mention in the interface is a working link: it jumps
   to the App settings tab, scrolls to the card, flashes it once, and focuses
   the row's input.
@@ -350,13 +348,12 @@ GPU, driver, settings) varies.
   only when the change is purely additive (new settings only) — never mid-run, never
   while off.
 
-**Error log**
-- Every warning and error the app hits is written to `vicebench-error-log.txt` next to
-  the exe (panics included, plus command-level errors the UI reports), and a new entry
-  toasts in the moment with a jump-to-the-log action, so nothing waits to be discovered
-  by exporting. The **Error log** card in App settings exports a copy with a
-  version/time header — attach it to a bug report instead of hunting through console
-  output.
+**Report a problem**
+- App settings → Troubleshooting → **Make a report** puts your versions, the setup check,
+  the logs and your settings in one text, with your name and your PC's name taken out. You
+  see it and can change it, and one click copies it and opens the page to paste it in.
+- Every warning and error is also in `vicebench-error-log.txt` in VIceBench's folder,
+  crashes included.
 
 **Scene packs**
 - A shared, standard set of reference benchmark scenes for a like-for-like comparison,

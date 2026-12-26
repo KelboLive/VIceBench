@@ -43,8 +43,8 @@ impl App {
             Some(metrics::PresentMonRecovery::Silent) => {
                 self.notify(
                     "PresentMon is running but isn't reporting any frames, so the frame rate comes \
-                     from the game's window title instead. It's less detailed. Running VIceBench as \
-                     administrator usually fixes this.",
+                     from the game's window title instead. It's less detailed. Check my setup, in \
+                     App settings under Troubleshooting, says what's in the way.",
                     MessageKind::Warn,
                 );
             }

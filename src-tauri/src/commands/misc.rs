@@ -125,26 +125,24 @@ pub fn report_frontend_error(command: String, message: String) -> Result<(), Str
     Ok(())
 }
 
-/// Exports the error log to a path the person picks — the same shape as the
-/// History tab's "Export all CSV" (`export_all_csv_dialog` in runs.rs). The
-/// running log file is small (errors are rare), so the write needs no
-/// locked/unlocked split; the notify goes through `mutate` like every other
-/// command outcome.
-#[tauri::command]
-pub async fn export_error_log_dialog(app: AppHandle) -> Result<AppState, String> {
-    let state = app.state::<SharedApp>().inner().clone();
-    let picked = pick_save_file_inner(app).await?;
-    let Some(file) = picked else {
-        // Dismissed: nothing exported, but the frontend still wants a state
-        // refresh (same contract as the other dialog commands).
-        let guard = crate::commands::lock_app(&state);
-        return Ok(snapshot(&guard));
-    };
-    let result = crate::error_log::export_to(std::path::Path::new(&file));
-    mutate(&state, |a| match &result {
-        Ok(()) => a.notify(format!("Error log exported to {file}"), MessageKind::Info),
-        Err(e) => a.notify(e.to_string(), MessageKind::Error),
-    })
+/// Everything a benchmark needs, tried out (see [`crate::setup_check`]).
+#[tauri::command(async)]
+pub fn check_setup(app: State<'_, SharedApp>) -> Result<crate::setup_check::SetupCheck, String> {
+    crate::setup_check::check(&app)
+}
+
+/// Lets this Windows account record frame times. Windows asks first, and this
+/// waits for the answer.
+#[tauri::command(async)]
+pub fn allow_frame_times() -> Result<(), String> {
+    crate::frame_access::allow()
+}
+
+/// What to send along when asking for help, to be read before it goes anywhere
+/// (see [`crate::problem_report`]).
+#[tauri::command(async)]
+pub fn problem_report(app: State<'_, SharedApp>) -> Result<String, String> {
+    Ok(crate::problem_report::write(&app))
 }
 
 /// Saves a shareable run / A-B report image the frontend has already
@@ -152,8 +150,7 @@ pub async fn export_error_log_dialog(app: AppHandle) -> Result<AppState, String>
 /// rasterizes it client-side; this command only has to get the bytes onto
 /// disk at a path the person picks). `default_name` pre-fills the dialog so
 /// a scene-named run doesn't need retyping. No lock/unlocked split: writing
-/// a single in-memory image is not slow enough to justify one, matching
-/// `export_error_log_dialog` just above.
+/// a single in-memory image is not slow enough to justify one.
 #[tauri::command]
 pub async fn export_report_png_dialog(
     app: AppHandle,

@@ -55,9 +55,9 @@ Launch VIceBench and open the **App settings** tab:
   auto-picked for VRAM readings (the pick itself lives under **Frame timing
   & hitches**, collapsed by default).
 
-The **Layer check** card on the same tab probes the install folder against
-the pinned layer contracts (process name, caption marker, settings.ini
-location) — if a layer update broke something, it shows up there first.
+**Troubleshooting → Check my setup** goes through all of it and says what's
+missing, with a button that fixes it. Do it once with the game running too: then
+it also checks that the game answers and its frames arrive.
 
 A layer VIceBench has no list of settings for (one from `layers.json`)
 opens **Game settings** as its settings file, saved exactly as you type it; applying
@@ -191,6 +191,6 @@ plugin READMEs.
 - [scene-pack.md](scene-pack.md) — building and sharing reference scene packs.
 - [route-pack/README.md](../route-pack/README.md) — bundled route files.
 - The plugin READMEs — command protocols and per-call confidence grades.
-- Stuck or seeing odd behaviour? **App settings → Error log → Export…**
-  writes everything the app has logged (warnings, errors, panics) to a file
-  you can attach to a bug report.
+- Stuck or seeing odd behaviour? **App settings → Troubleshooting → Check my
+  setup** says what's wrong. If that doesn't help, **Make a report** below it puts
+  together what somebody needs to help you.

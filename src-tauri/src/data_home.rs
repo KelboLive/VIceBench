@@ -129,11 +129,15 @@ fn is_in(dir: &Path, parent: &Path) -> bool {
 
 /// Whether files can be made in `dir`. Only trying tells: the folder's rights
 /// say nothing about an antivirus or a write-protected stick.
-pub fn can_write(dir: &Path) -> bool {
+pub fn try_write(dir: &Path) -> io::Result<()> {
     let probe = dir.join(format!(".vicebench-{}.tmp", std::process::id()));
-    let made = fs::write(&probe, b"VIceBench").is_ok();
+    let made = fs::write(&probe, b"VIceBench");
     let _ = fs::remove_file(&probe);
     made
+}
+
+fn can_write(dir: &Path) -> bool {
+    try_write(dir).is_ok()
 }
 
 fn read_note(user: &Path) -> BTreeMap<String, bool> {

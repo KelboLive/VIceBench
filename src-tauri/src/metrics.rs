@@ -386,6 +386,8 @@ pub struct Monitor {
     presentmon_restart_used: bool,
     /// When PresentMon last reported a frame, or started.
     presentmon_heard_at: std::time::Instant,
+    /// Whether this start of it reported any.
+    presentmon_has_frames: bool,
     /// The window's title changed its numbers this often since then.
     frames_missed: u32,
     /// `true` once this attach has fallen back to window-caption timing
@@ -446,6 +448,7 @@ impl Monitor {
             presentmon_recovery: None,
             presentmon_restart_used: false,
             presentmon_heard_at: std::time::Instant::now(),
+            presentmon_has_frames: false,
             frames_missed: 0,
             presentmon_disabled_for_run: false,
             caption_tracker: CaptionTracker::default(),
@@ -594,6 +597,26 @@ impl Monitor {
         }
     }
 
+    /// Whether PresentMon has reported the game's frames since it was started for
+    /// it. `None` while it isn't watching.
+    pub fn presentmon_has_frames(&self) -> Option<bool> {
+        match self.frame_source {
+            Some(FrameSource::PresentMon(_)) => Some(self.presentmon_has_frames),
+            _ => None,
+        }
+    }
+
+    /// Whether this game's frame times were left to the window's title, because
+    /// PresentMon couldn't do it.
+    pub fn presentmon_gave_up(&self) -> bool {
+        self.presentmon_disabled_for_run
+    }
+
+    /// Whether the graphics card's load, power and temperature can be read.
+    pub fn reads_graphics_card(&self) -> bool {
+        self.gpu.is_some()
+    }
+
     /// Call once attached, before the first [`Self::poll`] of a benchmark
     /// run, to pick (and start, for PresentMon) the frame-time source.
     fn ensure_frame_source(&mut self) {
@@ -625,6 +648,7 @@ impl Monitor {
                 Ok(session) => {
                     self.frame_source = Some(FrameSource::PresentMon(session));
                     self.heard_from_presentmon();
+                    self.presentmon_has_frames = false;
                     return;
                 }
                 Err(e) => {
@@ -774,6 +798,7 @@ impl Monitor {
                 self.handle_presentmon_death(pid);
             } else if presentmon_spoke {
                 self.heard_from_presentmon();
+                self.presentmon_has_frames = true;
             } else {
                 self.check_silent_presentmon(pid);
             }

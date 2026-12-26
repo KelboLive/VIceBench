@@ -1,6 +1,6 @@
 import { api } from '../lib/api';
 import { useLive, useStore, type TabId } from '../state';
-import { layerRow } from '../lib/focus';
+import { FOCUS_CARDS, layerRow, RUN_THE_CHECK } from '../lib/focus';
 
 // The tab ids the shell can actually render. The backend hands step/next tabs
 // over as plain strings; if one ever arrives outside this set, casting it
@@ -96,6 +96,15 @@ export function OnboardingBanner() {
       >
         ✕
       </button>
+      {doneCount === steps.length && (
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => focusAppSettings(FOCUS_CARDS.setup, RUN_THE_CHECK)}
+        >
+          Check my setup
+        </button>
+      )}
       {nextTab && nextDest && (
         <button
           type="button"

@@ -79,11 +79,12 @@ and the HUD's Gpu tile show the live values, and the fields ride through
 every CSV/JSON export. AMD and Intel cards don't have a telemetry source yet
 — the format is generic, so one can be added later without a format change.
 
-The **Layer check** card checks the install folder against what VIceBench
-expects for your layer (the process name, the on-screen stats marker, and
-where `settings.ini` lives), so a layer that has changed shows up as visible
-warnings instead of silently misbehaving. Everything else on that tab has its
-own explanation inline.
+**Check my setup**, under Troubleshooting, tries out everything a benchmark
+needs and has a button for what doesn't work. One of those needs explaining:
+Windows only lets administrators and one group of users (Performance Log Users)
+record every frame, so on most PCs it's refused at first. **Allow it** puts your
+account in that group. Windows asks before it does, and it counts once you've
+signed out and in again. Until then frame times come from the game's window title.
 
 ### VODKA Continued
 
@@ -1121,14 +1122,15 @@ fingerprint is carried in each run's `run.json` and shown on the History
 tab's run-detail panel (open a run with **Graph**), so you can verify one
 without digging through the run folders.
 
-## When something goes wrong: the error log
+## When something goes wrong
 
 Every warning and error the app hits is written to `vicebench-error-log.txt`
 in VIceBench's folder:
 in-app notification warnings and errors, crashes, and command-level errors
-the UI reports. The **Error log** card in App settings
-reads the running file and **Export…** writes a copy with a version/time
-header — attach it to a bug report instead of hunting through console output.
+the UI reports. **Make a report**, in App settings under Troubleshooting, puts
+the end of it together with the setup check, your versions and your settings. Your
+Windows name and your PC's name are taken out, and nothing is sent by itself: you
+see the text, and can copy it for a bug report or save it.
 A log that can't write its own file still leaves a trace on stderr.
 
 ## Known limitations

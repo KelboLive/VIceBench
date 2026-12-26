@@ -21,13 +21,14 @@
 //! executed. Bounded probing, safe for a user-initiated command; never on
 //! the telemetry tick.
 
-use serde::Serialize;
-
 use crate::app_config::AppConfig;
 use crate::runner::{LayerId, contracts};
 
+/// The row about where the settings are.
+pub const SETTINGS_ROW: &str = "settings.ini location";
+
 /// One probe of a contract against the install folder on disk.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct ContractCheckRow {
     /// What was checked — the card's row label.
     pub check: String,
@@ -40,7 +41,7 @@ pub struct ContractCheckRow {
 }
 
 /// The whole report the App-settings card renders.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct ContractCheckReport {
     /// The layer in effect, if one could be resolved.
     pub runner: Option<LayerId>,
@@ -133,7 +134,7 @@ fn layer_rows(runner: LayerId, root: &std::path::Path) -> Vec<ContractCheckRow> 
     // that is a real drift signal.
     match runner.resolve_settings_ini(root) {
         Some(path) => rows.push(row(
-            "settings.ini location",
+            SETTINGS_ROW,
             "resolves under the install folder",
             true,
             format!(
@@ -147,7 +148,7 @@ fn layer_rows(runner: LayerId, root: &std::path::Path) -> Vec<ContractCheckRow> 
             ),
         )),
         None => rows.push(row(
-            "settings.ini location",
+            SETTINGS_ROW,
             "resolves under the install folder",
             false,
             format!(
@@ -286,7 +287,7 @@ mod tests {
         let settings_row = report
             .rows
             .iter()
-            .find(|r| r.check == "settings.ini location")
+            .find(|r| r.check == SETTINGS_ROW)
             .unwrap();
         assert!(!settings_row.ok);
     }
@@ -306,7 +307,7 @@ mod tests {
         let settings_row = report
             .rows
             .iter()
-            .find(|r| r.check == "settings.ini location")
+            .find(|r| r.check == SETTINGS_ROW)
             .unwrap();
         assert!(settings_row.ok);
         assert!(settings_row.detail.contains("not created yet"));

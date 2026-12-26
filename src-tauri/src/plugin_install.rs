@@ -37,8 +37,8 @@ use crate::runner::{LayerId, SettingsLayout, contracts};
 /// The repo whose releases carry the prebuilt plugins.
 const REPO: &str = "KelboLive/VIceBench";
 /// The two release asset names (attached by `build-plugins.yml`).
-const NATIVES_ASSET: &str = "ViceBenchNatives.asi";
-const CONTROL_ASSET: &str = "ViceBenchControl.asi";
+pub(crate) const NATIVES_ASSET: &str = "ViceBenchNatives.asi";
+pub(crate) const CONTROL_ASSET: &str = "ViceBenchControl.asi";
 
 /// Pinned SHA-256 (lowercase hex) of each prebuilt `.asi` on the release these
 /// installs pull from. Checked after download and BEFORE writing, so a corrupted

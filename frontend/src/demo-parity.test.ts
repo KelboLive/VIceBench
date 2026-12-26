@@ -1208,7 +1208,6 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
       'import_run_dialog',
       'import_runs_folder_dialog',
       'export_all_csv_dialog',
-      'export_error_log_dialog',
       'export_report_png_dialog',
       'export_report_html_dialog',
       'export_text_file_dialog',

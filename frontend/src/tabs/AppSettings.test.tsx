@@ -14,7 +14,7 @@ import { act, fireEvent, render, screen, within, waitFor } from '@testing-librar
 import type {
   AppState,
   CompanionPluginStatus,
-  ContractCheckReport,
+  CheckRow,
   KeroseneStatus,
   PresentMonStatus,
 } from '../lib/api';
@@ -33,7 +33,10 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     pickFolder: vi.fn(),
     pickFile: vi.fn(),
     pluginStatus: vi.fn(),
-    checkContracts: vi.fn(),
+    checkSetup: vi.fn(),
+    allowFrameTimes: vi.fn(),
+    problemReport: vi.fn(),
+    exportTextFileDialog: vi.fn(),
     installCompanionPlugin: vi.fn(),
     installAllCompanionPlugins: vi.fn(),
     keroseneStatus: vi.fn(),
@@ -87,23 +90,8 @@ function makePresentMonStatus(overrides?: Partial<PresentMonStatus>): PresentMon
   };
 }
 
-/** Default ContractCheckReport: every probe passing (the healthy state). */
-function makeContractReport(overrides?: Partial<ContractCheckReport>): ContractCheckReport {
-  return {
-    runner: 'vodka',
-    root: 'C:/games/VODKA',
-    rows: [
-      {
-        check: 'Install folder marker',
-        expected: 'launcher-config.json + vodka.exe or larp-launcher.exe',
-        ok: true,
-        detail: 'C:/games/VODKA',
-      },
-    ],
-    all_ok: true,
-    ...overrides,
-  };
-}
+const works: CheckRow = { id: 'Layer', state: 'Good', says: 'Darner, in D:/Darner', fix: null };
+const refused: CheckRow = { id: 'FrameTimes', state: 'Bad', says: 'Windows says no.', fix: 'AllowFrameTimes' };
 
 /** Flush pending promise chains (bootstrap, mount fetches, commands). */
 async function flush() {
@@ -152,7 +140,7 @@ beforeEach(() => {
   apiMock.pluginStatus.mockResolvedValue(makePluginStatus());
   apiMock.keroseneStatus.mockResolvedValue(makeKeroseneStatus());
   apiMock.presentmonStatus.mockResolvedValue(makePresentMonStatus());
-  apiMock.checkContracts.mockResolvedValue(makeContractReport());
+  apiMock.checkSetup.mockResolvedValue({ rows: [works] });
   apiMock.listAdapters.mockResolvedValue([]);
   apiMock.pickFolder.mockResolvedValue(null);
   apiMock.pickFile.mockResolvedValue(null);
@@ -574,59 +562,67 @@ describe('AppSettings companion plugins', () => {
   });
 });
 
-describe('AppSettings contract check', () => {
-  it('says in one line that everything is in place', async () => {
+describe('AppSettings setup check', () => {
+  const start = async (rows: CheckRow[]) => {
+    apiMock.checkSetup.mockResolvedValue({ rows });
     await renderAppSettings({}, 'Troubleshooting');
-    expect(screen.getByText('Layer check')).toBeInTheDocument();
-    expect(screen.getByText("Everything's in place")).toBeInTheDocument();
-    // Nothing's wrong, so there's nothing to list.
-    expect(screen.queryByText('Install folder marker')).toBeNull();
-    expect(screen.getByText(/Layer in effect: VODKA Continued — C:\/games\/VODKA/)).toBeInTheDocument();
-  });
-
-  it('renders a failed row with the bad tone and its detail', async () => {
-    apiMock.checkContracts.mockResolvedValue(
-      makeContractReport({
-        all_ok: false,
-        rows: [
-          {
-            check: 'Launcher executable',
-            expected: 'larp-launcher.exe',
-            ok: false,
-            detail: 'C:/games/VODKA/larp-launcher.exe',
-          },
-        ],
-      }),
-    );
-    await renderAppSettings({}, 'Troubleshooting');
-    expect(screen.getByText("Something's missing")).toBeInTheDocument();
-    const row = kvRow('Launcher executable');
-    expect(within(row).getByText('Failed')).toBeInTheDocument();
-    expect(within(row).getByText('Expects: larp-launcher.exe')).toBeInTheDocument();
-    expect(within(row).getByText('C:/games/VODKA/larp-launcher.exe')).toBeInTheDocument();
-  });
-
-  it('re-checks on demand', async () => {
-    await renderAppSettings({}, 'Troubleshooting');
-    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    // Not before it's asked for: it tries things out in the game.
+    expect(apiMock.checkSetup).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Check it' }));
     await flush();
-    expect(apiMock.checkContracts).toHaveBeenCalledTimes(2);
+  };
+
+  it('says that everything works', async () => {
+    await start([works]);
+    expect(screen.getByText('Everything works')).toBeInTheDocument();
+    expect(screen.getByText('Darner, in D:/Darner')).toBeInTheDocument();
   });
 
-  it('shows a runtime layer display name from runner.options', async () => {
-    apiMock.checkContracts.mockResolvedValue(
-      makeContractReport({ runner: 'runtime_generic', root: 'C:/games/Runtime' }),
-    );
-    await renderAppSettings({
-      runner: {
-        pick: 'runtime_generic',
-        auto: 'runtime_generic',
-        options: [{ id: 'runtime_generic', display_name: 'Runtime Generic', blurb: '' }],
-      },
-    }, 'Troubleshooting');
-    expect(
-      screen.getByText(/Layer in effect: Runtime Generic — C:\/games\/Runtime/),
-    ).toBeInTheDocument();
+  it('counts what is wrong, fixes it, and checks again', async () => {
+    await start([works, refused]);
+    expect(screen.getByText('1 thing doesn’t work')).toBeInTheDocument();
+    apiMock.allowFrameTimes.mockResolvedValue(null);
+    apiMock.checkSetup.mockResolvedValue({ rows: [works, { ...refused, state: 'Warn', says: 'Sign in again.', fix: null }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Allow it' }));
+    await flush();
+    expect(apiMock.allowFrameTimes).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByText('It works, and 1 thing could be better')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Allow it' })).toBeNull();
+  });
+
+  it('says why a fix did not happen, and keeps the button', async () => {
+    await start([refused]);
+    apiMock.allowFrameTimes.mockRejectedValue('Nothing changed.');
+    fireEvent.click(screen.getByRole('button', { name: 'Allow it' }));
+    await flush();
+    expect(screen.getByText('Nothing changed.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow it' })).toBeEnabled();
+    expect(apiMock.checkSetup).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes to where a layer is picked', async () => {
+    await start([{ id: 'Layer', state: 'Bad', says: 'No layer picked.', fix: 'PickLayer' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Pick a layer' }));
+    await flush();
+    expect(screen.getByRole('button', { name: 'Game and plugins' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('AppSettings problem report', () => {
+  it('shows the text, takes changes, and copies it on the way to GitHub', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    apiMock.problemReport.mockResolvedValue('all of it');
+    await renderAppSettings({}, 'Troubleshooting');
+    fireEvent.click(screen.getByRole('button', { name: 'Make a report' }));
+    await flush();
+    const text = screen.getByRole('textbox', { name: 'Problem report' });
+    expect(text).toHaveValue('all of it');
+    fireEvent.change(text, { target: { value: 'most of it' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy it and open GitHub' }));
+    await flush();
+    expect(writeText).toHaveBeenCalledWith('most of it');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
 

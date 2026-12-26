@@ -30,7 +30,8 @@
 //      binary again, and the temp dir is cleaned up
 //   7. from Program Files, where the .msi installs, it keeps its files in the
 //      user's own folder and brings along what an older version left beside it
-//   8. the process and anything it spawned are killed and confirmed gone
+//   8. started for it as administrator, it lets an account record frame times
+//   9. the process and anything it spawned are killed and confirmed gone
 //
 // The probes shell out to PowerShell (Get-Process, UIAutomationClient), which
 // is present on every Windows this repo targets — no npm packages, no Chrome.
@@ -322,6 +323,22 @@ async function programFilesCheck(exe) {
   }
 }
 
+// The part of "Allow it" that runs once Windows has asked: the account ends up in
+// Performance Log Users, whatever that group is called here. Returns
+// { ok, detail }.
+async function frameTimesCheck(exe) {
+  const out = await ps(`
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $first = Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList '--allow-frame-times', $sid -Wait -PassThru
+    $again = Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList '--allow-frame-times', $sid -Wait -PassThru
+    $in = @(Get-LocalGroupMember -SID 'S-1-5-32-559' | Where-Object { $_.SID.Value -eq $sid }).Count
+    Write-Output "EXIT=$($first.ExitCode),$($again.ExitCode) IN=$in"
+  `, 60_000);
+  return out.includes('EXIT=0,0 IN=1')
+    ? { ok: true, detail: 'an account can be allowed to record frame times' }
+    : { ok: false, detail: `an account couldn't be allowed to record frame times: ${out}` };
+}
+
 // Kill the app and its whole process tree (taskkill /T also reaps any helper
 // processes it spawned), then confirm the pid is actually gone.
 async function killAndConfirm(pid) {
@@ -442,12 +459,14 @@ async function main() {
 
   // Needs to be allowed to write in Program Files, as the build machine is.
   if (!failed && process.env.CI) {
-    const { ok, detail } = await programFilesCheck(exe);
-    if (ok) {
-      console.log(`smoke: OK — ${detail}.`);
-    } else {
-      failed = true;
-      console.error(`smoke: FAIL — ${detail}`);
+    for (const check of [programFilesCheck, frameTimesCheck]) {
+      const { ok, detail } = await check(exe);
+      if (ok) {
+        console.log(`smoke: OK — ${detail}.`);
+      } else {
+        failed = true;
+        console.error(`smoke: FAIL — ${detail}`);
+      }
     }
   }
 
