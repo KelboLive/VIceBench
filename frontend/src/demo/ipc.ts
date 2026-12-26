@@ -30,7 +30,7 @@ import { BATCH_MS } from './constants';
 import {
   ADAPTERS,
   CONFIG,
-  CONTRACT_CHECK,
+  PROBLEM_REPORT, SETUP_CHECK,
   HARDWARE,
   LOCATION_CATALOG,
   RUNNER_INFO,
@@ -437,11 +437,12 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         installed: true,
         exe_path: 'C:\\Program Files\\PresentMon\\PresentMon.exe',
       };
-    case 'check_contracts':
-      // Demo: the contract-drift diagnostic over the demo's VODKA setup —
-      // every pinned contract in place (the complete-setup state the demo
-      // represents elsewhere). The report shape lives in data.ts.
-      return CONTRACT_CHECK;
+    case 'check_setup':
+      return SETUP_CHECK;
+    case 'allow_frame_times':
+      return null;
+    case 'problem_report':
+      return PROBLEM_REPORT;
     case 'get_run_detail': {
       const id = typeof args.id === 'string' ? args.id : '';
       const entry = history.find((e) => e.record.id === id);
@@ -1841,13 +1842,12 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     case 'import_run_dialog':
     case 'import_runs_folder_dialog':
     case 'export_all_csv_dialog':
-    case 'export_error_log_dialog':
     case 'export_report_png_dialog':
     case 'export_report_html_dialog':
     case 'export_scene_dialog':
     case 'export_text_file_dialog':
       // The native file dialogs (import a run, import a folder of runs,
-      // export all runs as CSV, export the error log, export a shareable
+      // export all runs as CSV, export a shareable
       // report, export a scene, export a run's raw CSV/JSON) can't open in
       // a browser demo. Inert passthroughs so the History tab's, App
       // settings' and Scenes tab's buttons resolve cleanly instead of

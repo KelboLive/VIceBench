@@ -2728,6 +2728,63 @@ input[type="number"] {
   .as-tabs button { padding: 0 14px; }
 }
 
+/* The setup check: a mark, what it's about, what was found, and the way out. */
+.su-headline { font-size: 17px; color: var(--text); }
+.su-rows { list-style: none; margin: 10px 0 0; padding: 0; }
+.su-row {
+  display: grid;
+  grid-template-columns: 28px 132px minmax(0, 1fr) auto;
+  column-gap: 14px;
+  align-items: center;
+  min-height: 58px;
+  padding: 10px 0;
+  border-top: 1px solid var(--glass-border);
+  --su: var(--muted);
+}
+.su-row.good { --su: var(--good); }
+.su-row.warn { --su: var(--warn); }
+.su-row.bad { --su: var(--bad); }
+.su-mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--su);
+  background: color-mix(in srgb, var(--su) 18%, transparent);
+}
+.su-mark svg { width: 18px; height: 18px; }
+.su-name { font-weight: 700; }
+.su-says { color: var(--muted); overflow-wrap: anywhere; line-height: 1.45; }
+.su-row.warn .su-says, .su-row.bad .su-says { color: var(--text); }
+.su-rows.checking .su-row { opacity: 0.55; }
+.su-rows.checking .su-mark { color: var(--muted); background: var(--fill); animation: suTry 1.1s ease-in-out infinite; }
+.su-rows.checking .su-says { visibility: hidden; }
+@keyframes suTry { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .su-rows.checking .su-mark { animation: none; } }
+@media (max-width: 1000px) {
+  .su-row { grid-template-columns: 28px minmax(0, 1fr) auto; row-gap: 2px; }
+  .su-says { grid-column: 2; grid-row: 2; }
+  .su-row .btn { grid-column: 3; grid-row: 1 / span 2; }
+}
+
+.problem-text { width: 860px; max-width: 100%; margin: 0; }
+.problem-text textarea {
+  width: 100%;
+  height: min(50vh, 480px);
+  margin: 14px 0 18px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--fill);
+  color: var(--text);
+  resize: none;
+  font: 13px/1.55 var(--font-mono);
+  font-variant-ligatures: none;
+  white-space: pre;
+}
+.problem-text .row { justify-content: flex-end; flex-wrap: wrap; }
+
 /* What a search doesn't match; and what's folded away can match too. */
 .as-searching [data-miss], .as-page[hidden] { display: none; }
 .as-nothing { display: none; }

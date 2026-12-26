@@ -17,10 +17,8 @@
 //! - [`crate::app::App::notify`] records every non-`Info` message, so anything
 //!   the app tells the person about is also in the log.
 //! - [`crate::commands`] exposes `report_frontend_error` so the frontend can
-//!   log command-level `Err` returns (which bypass `notify()`), and
-//!   `export_error_log_dialog` writes a headed, shareable copy of the running
-//!   file to a path the person picks — the same shape as the History tab's
-//!   "Export all CSV".
+//!   log command-level `Err` returns (which bypass `notify()`).
+//! - [`crate::problem_report`] puts the end of it in a problem report.
 //!
 //! The log is deliberately best-effort: a failure to write the log itself is
 //! not re-logged (that would recurse), it just doesn't crash anything. Errors
@@ -270,43 +268,11 @@ pub fn record_panic(info: &std::panic::PanicHookInfo<'_>) {
     );
 }
 
-/// Renders the full export text: a headed header plus every line of the
-/// running log file (or a note when there are none). Pure so it's
-/// unit-testable without touching the disk; [`export_to`] is the disk wrapper.
-fn format_export(body: &str) -> String {
-    let mut text = String::new();
-    text.push_str("VIceBench error log\n");
-    text.push_str("====================\n");
-    text.push_str(&format!("App version: {}\n", env!("CARGO_PKG_VERSION")));
-    text.push_str(&format!(
-        "Exported:   {}\n",
-        chrono::Local::now().to_rfc3339()
-    ));
-    let lines = body.lines().count();
-    text.push_str(&format!("Entries:    {lines}\n"));
-    text.push('\n');
-    if body.trim().is_empty() {
-        text.push_str("No errors or warnings have been logged.\n");
-    } else {
-        text.push_str(body);
-        if !body.ends_with('\n') {
-            text.push('\n');
-        }
-    }
-    text
-}
-
-/// Writes a headed, shareable copy of the running log file to `path`, via
-/// [`crate::store_util::write_atomic`] so a crash mid-write can't leave a
-/// truncated log. A missing or empty running file exports as the "no errors"
-/// note rather than failing — the person asked for the log and there is none.
-/// Returns an error string if the write fails, so the caller can tell the
-/// person their export didn't actually save.
-pub fn export_to(path: &Path) -> Result<(), String> {
-    let body = std::fs::read_to_string(log_file_path()).unwrap_or_default();
-    let text = format_export(&body);
-    crate::store_util::write_atomic(path, text.as_bytes())
-        .map_err(|e| format!("Couldn't write the error log: {e:#}"))
+/// Everything in the log, or nothing.
+pub fn text() -> String {
+    std::fs::read(log_file_path())
+        .map(|log| String::from_utf8_lossy(&log).into_owned())
+        .unwrap_or_default()
 }
 
 /// The test log path is process-wide, so the tests that set it must not run
@@ -367,26 +333,6 @@ mod tests {
     }
 
     #[test]
-    fn format_export_heads_and_lists_every_entry() {
-        let body = "[2026-12-19T12:00:00+08:00] ERROR [start_benchmark] layer not set up\n\
-                    [2026-12-19T12:01:00+08:00] WARN degraded\n";
-        let text = format_export(body);
-        assert!(text.starts_with("VIceBench error log"));
-        assert!(text.contains(&format!("App version: {}", env!("CARGO_PKG_VERSION"))));
-        assert!(text.contains("Exported:"));
-        assert!(text.contains("Entries:    2"));
-        assert!(text.contains("ERROR [start_benchmark] layer not set up"));
-        assert!(text.contains("WARN degraded"));
-    }
-
-    #[test]
-    fn format_export_of_nothing_says_so() {
-        let text = format_export("");
-        assert!(text.contains("No errors or warnings have been logged."));
-        assert!(text.contains("Entries:    0"));
-    }
-
-    #[test]
     fn panic_payload_message_handles_str_string_and_other() {
         assert_eq!(panic_payload_message(&"boom"), "boom");
         assert_eq!(panic_payload_message(&String::from("bang")), "bang");
@@ -436,46 +382,6 @@ mod tests {
         let text = std::fs::read_to_string(dir.path().join("vicebench-error-log.txt")).unwrap();
         assert!(text.contains("crashed-before-restart"));
         assert!(text.contains("logged-after-restart"));
-    }
-
-    #[test]
-    fn export_to_writes_a_headed_shareable_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let _guard = isolate(&dir);
-
-        record(LogLevel::Error, "start_benchmark", "export-test-line");
-        let out = dir.path().join("exported-log.txt");
-        export_to(&out).unwrap();
-
-        let text = std::fs::read_to_string(&out).unwrap();
-        assert!(text.starts_with("VIceBench error log"));
-        assert!(text.contains(&format!("App version: {}", env!("CARGO_PKG_VERSION"))));
-        assert!(text.contains("ERROR [start_benchmark] export-test-line"));
-        // No leftover .tmp sibling.
-        assert!(!dir.path().join("exported-log.txt.tmp").exists());
-    }
-
-    #[test]
-    fn export_of_a_missing_running_file_says_so() {
-        let dir = tempfile::tempdir().unwrap();
-        let _guard = isolate(&dir); // no record() call: the running file doesn't exist
-
-        let out = dir.path().join("empty-log.txt");
-        export_to(&out).unwrap();
-        let text = std::fs::read_to_string(&out).unwrap();
-        assert!(text.contains("No errors or warnings have been logged."));
-    }
-
-    #[test]
-    fn export_to_fails_loudly_when_the_path_is_unwritable() {
-        let dir = tempfile::tempdir().unwrap();
-        let _guard = isolate(&dir);
-
-        // A directory in the way of the target file: the write must error, not
-        // silently pretend to save.
-        let blocked = dir.path().join("blocked.txt");
-        std::fs::create_dir(&blocked).unwrap();
-        assert!(export_to(&blocked).is_err());
     }
 
     /// Regression: before the cap existed, `append_to_file` grew the running

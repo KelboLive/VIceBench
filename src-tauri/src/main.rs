@@ -22,6 +22,10 @@ fn main() {
     // panic, so even startup failures are captured.
     std::panic::set_hook(Box::new(vicebench::error_log::record_panic));
 
+    if let Some(code) = vicebench::frame_access::asked_for(std::env::args_os().skip(1)) {
+        std::process::exit(code);
+    }
+
     // Before anything reads or repairs a file: a second copy would undo what the
     // first one is in the middle of.
     let files = vicebench::scene_files::asked_for(std::env::args_os().skip(1));
@@ -147,7 +151,6 @@ fn main() {
             commands::set_runner_pick,
             commands::save_app_config,
             commands::plugin_status,
-            commands::check_contracts,
             commands::install_companion_plugin,
             commands::install_all_companion_plugins,
             commands::kerosene_status,
@@ -164,7 +167,9 @@ fn main() {
             commands::pick_folder,
             commands::pick_file,
             commands::report_frontend_error,
-            commands::export_error_log_dialog,
+            commands::check_setup,
+            commands::allow_frame_times,
+            commands::problem_report,
         ])
         .setup(move |app| {
             telemetry::spawn(app.handle().clone(), state.clone());

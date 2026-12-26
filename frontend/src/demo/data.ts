@@ -12,7 +12,7 @@ import type {
   AppConfig,
   BuildIdentity,
   ChoiceRow,
-  ContractCheckReport,
+  SetupCheck,
   CreatorSettings,
   HardwareInfo,
   LaunchOnlyRow,
@@ -161,41 +161,24 @@ export const RUNNER_INFO: RunnerInfo = {
   ],
 };
 
-/** A healthy `check_contracts` report for the demo's VODKA setup — every
- * pinned contract in place, the complete-setup state the demo represents
- * elsewhere (kerosene installed, half the companion plugins). Mirrors the
- * real report shape row-for-row (marker, launcher config, launcher exe,
- * settings.ini location). */
-export const CONTRACT_CHECK: ContractCheckReport = {
-  runner: 'vodka',
-  root: 'C:\\Games\\VODKA',
+/** The demo's setup as the check finds it: a PC somebody has just installed
+ * VIceBench on, so every kind of answer is there. */
+export const SETUP_CHECK: SetupCheck = {
   rows: [
+    { id: 'Layer', state: 'Good', says: 'VODKA Continued, in C:\\Games\\VODKA', fix: null },
+    { id: 'Settings', state: 'Good', says: 'VIceBench can read and change them.', fix: null },
+    { id: 'Plugins', state: 'Warn', says: 'Not installed. Benchmarks work, but scenes need them.', fix: 'InstallPlugins' },
+    { id: 'Saving', state: 'Good', says: 'Everything is kept in C:\\Games\\VIceBench', fix: null },
     {
-      check: 'Install folder marker',
-      expected: 'vodka-continued.exe or vodka-continued-launcher.exe or vodka.exe or vodka-launcher.exe',
-      ok: true,
-      detail: 'C:\\Games\\VODKA',
+      id: 'FrameTimes',
+      state: 'Bad',
+      says: 'Windows doesn\'t let this account record every frame yet. Allow it, and sign out of Windows and in again. Until then they come from the game\'s window title, which is less exact.',
+      fix: 'AllowFrameTimes',
     },
-    {
-      check: 'Launcher config',
-      expected: 'launcher-config.json',
-      ok: true,
-      detail: 'C:\\Games\\VODKA\\launcher-config.json',
-    },
-    {
-      check: 'Launcher executable',
-      expected: 'vodka-continued-launcher.exe',
-      ok: true,
-      detail: 'C:\\Games\\VODKA\\vodka-continued-launcher.exe',
-    },
-    {
-      check: 'settings.ini location',
-      expected: 'resolves under the install folder',
-      ok: true,
-      detail: 'C:\\Games\\VODKA\\data\\7952987A\\settings.ini — present',
-    },
+    { id: 'Graphics', state: 'Good', says: 'NVIDIA GeForce RTX 4080, with everything it reports.', fix: null },
+    { id: 'Game', state: 'Good', says: 'Running.', fix: null },
+    { id: 'InGame', state: 'Waiting', says: 'Needs the plugins first.', fix: null },
   ],
-  all_ok: true,
 };
 
 /**
@@ -1658,3 +1641,25 @@ export interface DemoRegistryOverride {
 export interface DemoPendingCheck {
   check: RegistryUpdateCheck;
 }
+/** What a problem report looks like, cut short. */
+export const PROBLEM_REPORT = `VIceBench 0.9.0 problem report
+2026-12-25 21:40 -05:00
+Windows:  Windows 11 (26100)
+CPU:      AMD Ryzen 7 7800X3D 8-Core Processor (8 cores)
+Memory:   32 GB
+Graphics: NVIDIA GeForce RTX 4080 (16 GB), driver 32.0.15.9000
+
+== Setup check ==
+Good     Layer: VODKA Continued, in C:\\Games\\VODKA
+Warn     Plugins: Not installed. Benchmarks work, but scenes need them.
+Bad      FrameTimes: Windows doesn't let this account record every frame yet.
+
+== VIceBench's log ==
+[2026-12-25T21:31:02-05:00] WARN [metrics] PresentMon exited. It said: access denied
+
+== VIceBench's settings ==
+{
+  "output_dir": "benchmark-runs",
+  "vodka_root": "C:\\\\Users\\\\[user]\\\\Games\\\\VODKA"
+}
+`;

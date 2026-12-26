@@ -179,7 +179,9 @@ function buildActions(rng: () => number): Action[] {
     { cmd: 'plugin_status', build: () => ({}) },
     { cmd: 'kerosene_status', build: () => ({}) },
     { cmd: 'presentmon_status', build: () => ({}) },
-    { cmd: 'check_contracts', build: () => ({}) },
+    { cmd: 'check_setup', build: () => ({}) },
+    { cmd: 'allow_frame_times', build: () => ({}) },
+    { cmd: 'problem_report', build: () => ({}) },
     {
       cmd: 'get_run_detail',
       build: () => ({ id: historyEntryOrInvalid()?.record.id ?? randString(rng, 'run') }),
@@ -397,7 +399,6 @@ function buildActions(rng: () => number): Action[] {
     { cmd: 'import_run_dialog', build: () => ({}) },
     { cmd: 'import_runs_folder_dialog', build: () => ({}) },
     { cmd: 'export_all_csv_dialog', build: () => ({}) },
-    { cmd: 'export_error_log_dialog', build: () => ({}) },
     { cmd: 'export_report_png_dialog', build: () => ({}) },
     { cmd: 'export_report_html_dialog', build: () => ({}) },
     { cmd: 'export_scene_dialog', build: () => ({}) },

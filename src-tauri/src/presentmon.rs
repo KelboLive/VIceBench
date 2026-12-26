@@ -15,7 +15,7 @@
 use std::sync::mpsc::{self, Receiver};
 use std::{
     fs::File,
-    io::{BufRead, BufReader, Seek, SeekFrom},
+    io::{BufRead, BufReader, Read as _, Seek, SeekFrom},
     process::{Child, Command, Stdio},
 };
 
@@ -290,6 +290,79 @@ impl PresentMonSession {
             .rfind(|line| !line.is_empty())
             .map(str::to_string)
     }
+}
+
+/// How PresentMon got on when it was tried for a moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Trial {
+    Works,
+    /// Windows doesn't let it see any frames.
+    Refused,
+    /// It didn't work for another reason, in its own words.
+    Failed(String),
+}
+
+/// Starts PresentMon for a second, for a program that shows no frames, to see
+/// whether Windows lets it. Its session has a name of its own, so one that's
+/// watching the game goes on.
+pub fn try_out(exe: &std::path::Path) -> Trial {
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+    let mut command = Command::new(exe);
+    command
+        .args(["--process_id", &std::process::id().to_string()])
+        .args(["--session_name", "VIceBench check"])
+        .args(["--timed", "1", "--terminate_after_timed"])
+        .args(["--output_stdout", "--stop_existing_session"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(e) => return Trial::Failed(e.to_string()),
+    };
+    let said = child.stderr.take().map(|mut said| {
+        std::thread::spawn(move || {
+            let mut text = Vec::new();
+            let _ = said.read_to_end(&mut text);
+            String::from_utf8_lossy(&text).into_owned()
+        })
+    });
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if started.elapsed() < PATIENCE => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let said = said.and_then(|said| said.join().ok()).unwrap_or_default();
+    match status {
+        // Windows' own programs end it when it's done, and so does it itself.
+        Some(status) if status.success() => Trial::Works,
+        Some(status) => why_it_failed(&said, &status.to_string()),
+        None => Trial::Failed("it didn't stop".to_string()),
+    }
+}
+
+fn why_it_failed(said: &str, status: &str) -> Trial {
+    let lower = said.to_lowercase();
+    if lower.contains("access denied") || lower.contains("performance log users") {
+        return Trial::Refused;
+    }
+    let first = said.lines().map(str::trim).find(|line| !line.is_empty());
+    Trial::Failed(first.unwrap_or(status).to_string())
 }
 
 /// Deletes what sessions of a VIceBench that was killed left behind. One still
@@ -585,5 +658,62 @@ mod tests {
         }
         assert_eq!(got, [16.5, 17.0]);
         assert!(!session.out_path.exists());
+    }
+
+    #[test]
+    fn tells_no_permission_from_not_working() {
+        for said in [
+            "error: failed to start trace session: access denied.\r\n",
+            "error: PresentMon requires either administrative privileges or to be run by a user in the \"Performance Log Users\" user group.",
+        ] {
+            assert_eq!(why_it_failed(said, "exit code: 6"), Trial::Refused);
+        }
+        assert_eq!(
+            why_it_failed(
+                "\r\nerror: unrecognized option '--timed'\r\nusage:\r\n",
+                "x"
+            ),
+            Trial::Failed("error: unrecognized option '--timed'".to_string())
+        );
+        assert_eq!(
+            why_it_failed("", "exit code: 5"),
+            Trial::Failed("exit code: 5".to_string())
+        );
+        let gone = std::path::Path::new("no-such-folder").join("PresentMon.exe");
+        assert!(matches!(try_out(&gone), Trial::Failed(_)));
+    }
+
+    /// The real one, as an administrator and as a normal account has it. Fetches
+    /// it, so it isn't one of the tests that always run.
+    #[test]
+    #[ignore = "downloads PresentMon and needs an administrator"]
+    #[cfg(windows)]
+    fn the_real_one_works_and_is_refused_without_rights() {
+        let exe = crate::presentmon_install::install()
+            .unwrap_or_else(|e| panic!("{e}"))
+            .exe_path;
+        assert_eq!(try_out(&exe), Trial::Works);
+
+        // A token without the administrator's rights, as every program has that
+        // isn't started as one.
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let (script, said) = (dir.path().join("try.cmd"), dir.path().join("said.txt"));
+        let text = format!(
+            "@\"{}\" --process_id 4 --session_name \"VIceBench test\" --timed 1 --terminate_after_timed --output_stdout > nul 2> \"{}.part\"\r\n@move \"{1}.part\" \"{1}\"\r\n",
+            exe.display(),
+            said.display()
+        );
+        std::fs::write(&script, text).unwrap_or_else(|e| panic!("{e}"));
+        let started = Command::new("runas")
+            .arg("/trustlevel:0x20000")
+            .arg(&script)
+            .status();
+        assert!(started.is_ok_and(|status| status.success()));
+        let began = std::time::Instant::now();
+        while !said.is_file() && began.elapsed().as_secs() < 20 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let said = std::fs::read_to_string(&said).unwrap_or_default();
+        assert_eq!(why_it_failed(&said, "nothing"), Trial::Refused, "{said}");
     }
 }

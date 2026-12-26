@@ -1,5 +1,5 @@
 import type { MessageKind } from '../lib/api';
-import { FOCUS_CARDS } from '../lib/focus';
+import { FOCUS_CARDS, RUN_THE_CHECK } from '../lib/focus';
 import { pluginToInstall } from '../lib/plugins';
 import { JUST_SAVED, useSharing } from '../sharing/context';
 import { useStore } from '../state';
@@ -39,6 +39,9 @@ export function Toasts() {
     if (saved !== null) return { label: 'Share it', onClick: () => share(saved[1]) };
     const plugin = pluginToInstall(t.text);
     if (plugin === null && / under Tests\./.test(t.text)) return { label: 'Go there', onClick: () => setTab('ab') };
+    if (plugin === null && /Check my setup, in/.test(t.text)) {
+      return { label: 'Check my setup', onClick: () => focusAppSettings(FOCUS_CARDS.setup, RUN_THE_CHECK) };
+    }
     return plugin === null ? null : { label: 'Install', onClick: () => focusAppSettings(FOCUS_CARDS.plugins, plugin) };
   };
   return (

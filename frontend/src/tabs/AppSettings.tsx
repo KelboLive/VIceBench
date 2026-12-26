@@ -18,7 +18,6 @@ import {
   api,
   type AdapterRow,
   type CompanionPluginStatus,
-  type ContractCheckReport,
   type FrameSourceKind,
   type HudTileId,
   type KeroseneStatus,
@@ -28,10 +27,8 @@ import { useLive, useStore } from '../state';
 import { useCommandRunner } from '../lib/useCommandRunner';
 import type { DDOption } from '../components/Dropdown';
 import { DonateLink } from '../components/DonateLink';
-import { FOCUS_CARDS, FOCUS_ROWS } from '../lib/focus';
+import { FOCUS_CARDS, FOCUS_ROWS, RUN_THE_CHECK } from '../lib/focus';
 import {
-  ContractCard,
-  ErrorLogCard,
   GettingStartedCard,
   HardwareCard,
   PathsCard,
@@ -39,6 +36,8 @@ import {
   ThirdPartyCreditsCard,
 } from './appsettings/setup-cards';
 import { FrameTimingCard, HotkeysCard, HudCard, PluginsCard, RunDefaultsCard } from './appsettings/behavior-cards';
+import { ProblemReportCard } from './appsettings/ProblemReportCard';
+import { SetupCheckCard } from './appsettings/SetupCheckCard';
 import { UpdatesCard } from './appsettings/UpdatesCard';
 import { useSettingsSearch } from './appsettings/useSettingsSearch';
 
@@ -157,28 +156,8 @@ export function AppSettings() {
       });
   }, [pushToast]);
 
-  // Contract-drift diagnostic: local-only, read-only status over the
-  // install folder of the layer in effect (refreshed on mount and on
-  // demand, like the plugin status). The backend probes the pinned
-  // contract constants, so nothing here can drift from what it checks.
-  const [contractReport, setContractReport] = useState<ContractCheckReport | null>(null);
-  const [contractFailed, setContractFailed] = useState(false);
-
-  const refreshContractReport = useCallback(() => {
-    api
-      .checkContracts()
-      .then(report => {
-        setContractReport(report);
-        setContractFailed(false);
-      })
-      .catch(err => {
-        // Command-level `Err` never reaches the telemetry toast slot, so
-        // surface it here — otherwise the card silently stays blank.
-        console.error('check_contracts failed', err);
-        setContractFailed(true);
-        pushToast(err instanceof Error ? err.message : String(err), 'Error');
-      });
-  }, [pushToast]);
+  // How often a link elsewhere asked for the setup check.
+  const [checkAsked, setCheckAsked] = useState(0);
 
   const layerRoots = state && JSON.stringify(state.config.layer_roots);
   const setupWaiting = state?.setup_waiting ?? false;
@@ -189,12 +168,10 @@ export function AppSettings() {
     refreshPluginStatus();
     refreshKeroseneStatus();
     refreshPresentMonStatus();
-    refreshContractReport();
   }, [
     refreshPluginStatus,
     refreshKeroseneStatus,
     refreshPresentMonStatus,
-    refreshContractReport,
     // The folder was found, or an install that waited for the game is done.
     layerRoots,
     setupWaiting,
@@ -251,7 +228,8 @@ export function AppSettings() {
     card.classList.remove('focus-flash');
     void card.offsetWidth;
     card.classList.add('focus-flash');
-    if (focus.row !== null) {
+    if (focus.row === RUN_THE_CHECK) setCheckAsked(times => times + 1);
+    else if (focus.row !== null) {
       const row = card.querySelector<HTMLElement>(`[data-focus-row="${focus.row}"]`);
       if (focus.card === FOCUS_CARDS.plugins && row !== null) {
         // Marked until another one is, and the button that installs it ready.
@@ -549,14 +527,8 @@ export function AppSettings() {
       </div>
 
       <div className="as-page" hidden={!shown('trouble')}>
-        <ContractCard
-          report={contractReport}
-          failed={contractFailed}
-          options={state.runner.options}
-          busy={busy}
-          onRecheck={refreshContractReport}
-        />
-        <ErrorLogCard busy={busy} onExport={() => void run(() => api.exportErrorLogDialog())} />
+        <SetupCheckCard asked={checkAsked} />
+        <ProblemReportCard />
         {state.config.onboarding_dismissed && (
           <GettingStartedCard busy={busy} onReopen={() => void reopenOnboarding()} />
         )}

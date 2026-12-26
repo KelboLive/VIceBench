@@ -746,20 +746,6 @@ pub fn plugin_status(
     plugin_status_inner(&app)
 }
 
-/// Contract-drift diagnostic for the App-settings card: probes the
-/// layer-in-effect's install folder against the pinned contract constants
-/// (see [`crate::contract_check`]). Local-only, read-only, no network —
-/// safe to call on every tab mount.
-#[tauri::command(async)]
-pub fn check_contracts(
-    app: State<'_, SharedApp>,
-) -> Result<crate::contract_check::ContractCheckReport, String> {
-    // The config comes out under one short lock; the filesystem probing is
-    // real I/O (bounded, but still), so it runs OFF the lock.
-    let config = extract(&app, |a| a.config.clone())?;
-    Ok(crate::contract_check::check(&config))
-}
-
 /// The error shown when the game folder can't be located.
 fn game_dir_missing_message(layer: Option<LayerId>) -> String {
     let game = layer.map_or("the game", |layer| layer.display_name());

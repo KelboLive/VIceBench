@@ -3,7 +3,7 @@
  * `AppSettings.tsx` alongside the row primitives so the tab file owns state and
  * the cards own layout; these are pure data (no store, no api, no JSX).
  */
-import type { HudTileId, Runner } from '../../lib/api';
+import type { HudTileId } from '../../lib/api';
 
 /** The HUD's stat tiles: labels + blurbs for the settings card. The HUD
  * itself renders the same labels (see hud.tsx). */
@@ -48,15 +48,3 @@ export const PLUGIN_ROWS: { id: 'natives' | 'control'; name: string; blurb: stri
   },
 ];
 
-/** Layer id → display name, mirroring the built-in layers'
- * `LayerDescriptor::display_name` for the contract-check card's headline —
- * the wire carries the id only. The card prefers the runtime `runner.options`
- * display name first; this table is only the built-in fallback when options
- * aren't available, and an unknown id falls back to its raw id at the call
- * site rather than showing `undefined`. */
-export const RUNNER_NAMES: Partial<Record<Runner, string>> = {
-  vodka: 'VODKA Continued',
-  larpmorebetter: 'larp-more-better',
-  larpcity: 'LARPCity',
-  darner: 'Darner',
-};

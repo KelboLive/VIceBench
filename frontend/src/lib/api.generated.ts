@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 116 #[tauri::command]s in
+ * Scraped from the 117 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -264,6 +264,19 @@ export interface CamWaypointRow {
   label: string | null;
 }
 
+export type CheckFix = 'PickLayer' | 'SetFolder' | 'InstallPlugins' | 'InstallPresentMon' | 'AllowFrameTimes';
+
+export type CheckId = 'Layer' | 'Settings' | 'Saving' | 'Plugins' | 'FrameTimes' | 'Graphics' | 'Game' | 'InGame';
+
+export interface CheckRow {
+  id: CheckId;
+  state: CheckState;
+  says: string;
+  fix: CheckFix | null;
+}
+
+export type CheckState = 'Good' | 'Warn' | 'Bad' | 'Waiting';
+
 export interface ChoiceRow {
   text: string;
   value: number;
@@ -274,20 +287,6 @@ export interface CompanionPluginStatus {
   game_dir_source: string | null;
   natives: PluginRowStatus;
   control: PluginRowStatus;
-}
-
-export interface ContractCheckReport {
-  runner: Runner | null;
-  root: string | null;
-  rows: ContractCheckRow[];
-  all_ok: boolean;
-}
-
-export interface ContractCheckRow {
-  check: string;
-  expected: string;
-  ok: boolean;
-  detail: string;
 }
 
 export type CreatorRunPhase = 'WaitGameClose' | 'WaitAttach' | 'SettingUp' | 'Running';
@@ -723,6 +722,10 @@ export interface SettingsState {
   has_registry: boolean;
 }
 
+export interface SetupCheck {
+  rows: CheckRow[];
+}
+
 export type SharedKind = 'Recording' | 'Drive' | 'Walk' | 'Flight';
 
 export interface SharedScene {
@@ -867,7 +870,9 @@ export const api = {
   pickFolder: () => invoke<string | null>('pick_folder'),
   pickFile: () => invoke<string | null>('pick_file'),
   reportFrontendError: (command: string, message: string) => invoke<void>('report_frontend_error', { command, message }),
-  exportErrorLogDialog: () => invoke<AppState>('export_error_log_dialog'),
+  checkSetup: () => invoke<SetupCheck>('check_setup'),
+  allowFrameTimes: () => invoke<void>('allow_frame_times'),
+  problemReport: () => invoke<string>('problem_report'),
   exportReportPngDialog: (bytes: number[], defaultName: string) => invoke<AppState>('export_report_png_dialog', { bytes, defaultName }),
   exportReportHtmlDialog: (html: string, defaultName: string) => invoke<AppState>('export_report_html_dialog', { html, defaultName }),
   exportTextFileDialog: (text: string, defaultName: string) => invoke<AppState>('export_text_file_dialog', { text, defaultName }),
@@ -951,7 +956,6 @@ export const api = {
   checkAppUpdate: () => invoke<AppUpdate | null>('check_app_update'),
   installAppUpdate: (version: string) => invoke<void>('install_app_update', { version }),
   pluginStatus: () => invoke<CompanionPluginStatus>('plugin_status'),
-  checkContracts: () => invoke<ContractCheckReport>('check_contracts'),
   installCompanionPlugin: (plugin: 'natives' | 'control') => invoke<AppState>('install_companion_plugin', { plugin }),
   installAllCompanionPlugins: () => invoke<AppState>('install_all_companion_plugins'),
   keroseneStatus: () => invoke<KeroseneStatus>('kerosene_status'),

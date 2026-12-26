@@ -1,7 +1,6 @@
 /**
  * The App settings cards that describe WHAT runs and WHERE things live: the
- * hardware snapshot, the runner pick, the configurable paths, the contract-drift
- * diagnostic and the error-log export. Split out of `AppSettings.tsx` so the tab
+ * hardware snapshot, the runner pick and the configurable paths. Split out of `AppSettings.tsx` so the tab
  * file owns the draft/save state and each card owns its own layout.
  *
  * Every card is pure presentational — it receives the data and the callbacks it
@@ -11,21 +10,18 @@
 import { type ReactElement } from 'react';
 import type {
   AppConfig,
-  ContractCheckReport,
   HardwareInfo,
   Runner,
   RunnerOption,
 } from '../../lib/api';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
-import { Pill } from '../../components/Pill';
 import { SettingsLink } from '../../components/SettingsLink';
 import { FOCUS_CARDS, FOCUS_ROWS, layerRow } from '../../lib/focus';
 import { mbToGb } from '../../lib/format';
 import { PathRow, TextRow } from './rows';
 import { Disclosure } from '../../components/Disclosure';
 import { isIntegrated } from '../../lib/runners';
-import { RUNNER_NAMES } from './meta';
-import { CpuIcon, FileTextIcon, FlagIcon, FolderIcon, RocketIcon, ShieldCheckIcon } from './icons';
+import { CpuIcon, FileTextIcon, FlagIcon, FolderIcon, RocketIcon } from './icons';
 
 
 /**
@@ -324,105 +320,6 @@ export function PathsCard(props: {
           onBrowse={() => pickFolderInto(v => patch({ route_pack_dir: v }))}
         />
       </Disclosure>
-    </div>
-  );
-}
-
-/** The contract-drift diagnostic card: probes the install folder against the pinned contracts. */
-export function ContractCard(props: {
-  report: ContractCheckReport | null;
-  /** The check fetch failed — render an error state instead of a permanent
-   * "Checking…". The Re-check button (always present) is the retry. */
-  failed: boolean;
-  options: RunnerOption[];
-  busy: boolean;
-  onRecheck: () => void;
-}): ReactElement {
-  const { report } = props;
-  const runner = report?.runner ?? null;
-  const runnerName =
-    runner === null
-      ? null
-      : (props.options.find(o => o.id === runner)?.display_name ??
-        RUNNER_NAMES[runner] ??
-        runner);
-  return (
-    <div className="card">
-      <div className="row">
-        <h3 className="m-0 with-icon">
-          <ShieldCheckIcon />
-          Layer check
-        </h3>
-        <span className="spacer" />
-        <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onRecheck}>
-          Check again
-        </button>
-      </div>
-      <p className="desc" style={{ marginTop: 6 }}>
-        Whether your layer's files are where VIceBench expects them. If something failed, the
-        layer moved or renamed a file, or its folder isn't complete.
-      </p>
-      {report === null ? (
-        props.failed ? (
-          <p className="muted">
-            Couldn't check. Try again.
-          </p>
-        ) : (
-          <p className="muted">Checking…</p>
-        )
-      ) : (
-        <>
-          <div className="kv as-row">
-            <span className="key">Result</span>
-            <span className="val">
-              {report.all_ok ? (
-                <Pill tone="good">Everything's in place</Pill>
-              ) : (
-                <Pill tone="bad">Something's missing</Pill>
-              )}
-            </span>
-            <span className="about">
-              {runnerName === null
-                ? 'No layer in effect yet.'
-                : `Layer in effect: ${runnerName}`}
-              {report.root !== null ? ` — ${report.root}` : ''}
-            </span>
-          </div>
-          {/* Each one only when there's something to see. */}
-          {!report.all_ok && report.rows.map(row => (
-            <div className="kv as-row" key={row.check}>
-              <span className="key">{row.check}</span>
-              <span className="val">
-                <Pill tone={row.ok ? 'good' : 'bad'}>{row.ok ? 'Passed' : 'Failed'}</Pill>{' '}
-                <span className="meta-fine">Expects: {row.expected}</span>
-              </span>
-              <span className="about">{row.detail}</span>
-            </div>
-          ))}
-        </>
-      )}
-    </div>
-  );
-}
-
-/** The error-log export card. */
-export function ErrorLogCard(props: { busy: boolean; onExport: () => void }): ReactElement {
-  return (
-    <div className="card" data-focus-card={FOCUS_CARDS.errorlog}>
-      <div className="row">
-        <h3 className="m-0 with-icon">
-          <FileTextIcon />
-          Error log
-        </h3>
-        <span className="spacer" />
-        <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onExport}>
-          Export…
-        </button>
-      </div>
-      <p className="desc" style={{ marginTop: 6 }}>
-        Everything that went wrong, also before the last restart. Export a copy when you ask for
-        help.
-      </p>
     </div>
   );
 }

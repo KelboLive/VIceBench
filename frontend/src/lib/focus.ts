@@ -18,6 +18,7 @@ export const FOCUS_CARDS = {
   runner: 'runner',
   plugins: 'plugins',
   errorlog: 'errorlog',
+  setup: 'setup',
 } as const;
 
 /** Rows inside the Paths card that can be deep-linked to. */
@@ -28,6 +29,9 @@ export const FOCUS_ROWS = {
   natives: 'natives',
   kerosene: 'kerosene',
 } as const;
+
+/** Asks the setup card for the check itself. */
+export const RUN_THE_CHECK = 'run';
 
 /** Rows inside the Companion plugins card that can be deep-linked to. */
 export const FOCUS_PLUGIN_ROWS = {
