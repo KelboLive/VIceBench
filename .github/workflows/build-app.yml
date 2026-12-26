@@ -19,6 +19,13 @@ name: Build vicebench.exe
 # app smoke test is watched for the same reason: tools/smoke-app.mjs is the
 # build's own smoke-test step (run against the release exe below), so a breaking
 # edit to it must re-trigger the build instead of leaving the gate stale.
+#
+# A pull request always starts this workflow, whatever it changes: main requires
+# `build` and `version-sync`, and a workflow that never starts never reports, which
+# blocks the merge for good. The `changes` job holds a pull request against the same
+# list, and `build` is skipped when nothing on it changed, which GitHub counts as
+# passed.
+#
 # Quality gates run before bundling so regressions fail fast: `node tools/gen-api.mjs
 # --check` (the generated frontend API matches the Rust command surface) plus its
 # regression tests (`node tools/gen-api.test.mjs`),
@@ -54,17 +61,6 @@ on:
       - "kerosene-addon/**"
       - ".github/workflows/build-app.yml"
   pull_request:
-    paths:
-      - "src-tauri/**"
-      - "frontend/**"
-      - "tools/gen-api.mjs"
-      - "tools/gen-api.test.mjs"
-      - "tools/stub-layer/**"
-      - "tools/rehearsal.mjs"
-      - "tools/smoke-app.mjs"
-      - "vicehook-plugin/**"
-      - "kerosene-addon/**"
-      - ".github/workflows/build-app.yml"
   release:
     types: [published]
   workflow_dispatch:
@@ -74,6 +70,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      app: ${{ steps.look.outputs.app }}
+    steps:
+      - name: Check out VIceBench
+        uses: actions/checkout@v5
+        with:
+          # A pull request is checked out merged into main: its first parent is main.
+          fetch-depth: 2
+
+      - name: See whether anything the app is built from changed
+        id: look
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          app=true
+          if [ "$EVENT" = "pull_request" ]; then
+            # The list under `push: paths:` at the top of this file.
+            mapfile -t paths < <(awk '
+              /^  push:/ { push = 1; next }
+              push && /^    paths:/ { list = 1; next }
+              list && /^      - / { gsub(/^      - "|"$/, ""); print ":(glob)" $0; next }
+              list { exit }' .github/workflows/build-app.yml)
+            [ "${#paths[@]}" -gt 0 ] || { echo "::error::Found no paths to look for"; exit 1; }
+            changed=$(git diff --name-only HEAD^1 HEAD -- "${paths[@]}")
+            if [ -z "$changed" ]; then app=false; else echo "$changed"; fi
+          fi
+          echo "Build the app: $app"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+
   version-sync:
     runs-on: ubuntu-latest
     steps:
@@ -104,7 +135,10 @@ jobs:
 
   build:
     runs-on: windows-latest
-    needs: version-sync
+    needs: [version-sync, changes]
+    # Skipped only when `changes` says there's nothing to build. If that job breaks,
+    # this one runs: a skipped build counts as passed.
+    if: ${{ !cancelled() && needs.version-sync.result == 'success' && needs.changes.outputs.app != 'false' }}
     # Read-only: this job only checks out the repo and runs the build/tests. The
     # one step that needs to WRITE to the repo — attaching the installers to a
     # release — lives in the release-only `attach-release` job below, so a
@@ -412,11 +446,11 @@ jobs:
 
   # Mark the release as failed when the installers didn't land. This is
   # a SEPARATE job — not a step inside `build` — so it also covers a
-  # `version-sync` failure: `build` has `needs: version-sync` and no job-level
-  # `if`, so a version-sync failure SKIPS `build` entirely and a step-level
+  # `version-sync` failure: `build` only runs after it succeeded, so a
+  # version-sync failure SKIPS `build` entirely and a step-level
   # `if: failure()` inside it never runs, which used to leave the release
-  # unmarked (mistaken for "assets coming soon"). With `needs: [version-sync,
-  # build, attach-release]` and `if: always()`, this job runs regardless of the
+  # unmarked (mistaken for "assets coming soon"). With `needs` on every
+  # job before it and `if: always()`, this job runs regardless of the
   # upstream outcomes and marks the release only when one of them FAILED (a
   # skipped or cancelled `attach-release` — e.g. the build failed, or the run was
   # cancelled — stays unmarked, matching the old step-level `if: failure()`
@@ -424,8 +458,8 @@ jobs:
   # stay below it).
   mark-release-failed:
     runs-on: ubuntu-latest
-    needs: [version-sync, build, attach-release]
-    if: always() && github.event_name == 'release' && (needs.version-sync.result == 'failure' || needs.build.result == 'failure' || needs.attach-release.result == 'failure')
+    needs: [changes, version-sync, build, attach-release]
+    if: always() && github.event_name == 'release' && (needs.changes.result == 'failure' || needs.version-sync.result == 'failure' || needs.build.result == 'failure' || needs.attach-release.result == 'failure')
     permissions:
       contents: write
     steps:
