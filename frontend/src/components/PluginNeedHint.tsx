@@ -49,7 +49,7 @@ export function PluginNeedHint(): ReactElement | null {
         {state.setup_waiting && ' Close the game, and the install finishes by itself.'}
       </span>
       {!state.setup_waiting && (
-        <>
+        <span className="hint-actions">
           <button type="button" className="hint-later" onClick={() => setNotNow(which)}>
             Not now
           </button>
@@ -57,7 +57,7 @@ export function PluginNeedHint(): ReactElement | null {
             onClick={() => void run(() => api.installAllCompanionPlugins(), 'install_all_companion_plugins')}>
             {busy ? 'Installing…' : button}
           </button>
-        </>
+        </span>
       )}
     </div>
   );
