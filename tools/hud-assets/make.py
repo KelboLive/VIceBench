@@ -10,6 +10,8 @@ Run:   python3 tools/hud-assets/make.py
 """
 import base64
 import pathlib
+import struct
+import zlib
 
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
@@ -109,13 +111,44 @@ PICTURES = {
     "place": (10, 10, dot(6, TEAL, "rgba(20,14,38,.9)", 2)),
     "track": (606, 4, box("border-radius:2px;background:linear-gradient(90deg,#ff8a5c,#ffc65c)")),
     "logo": (38, 38, f'<img src="{logo}" style="width:100%;height:100%;display:block">'),
-    # Fades. Stretched when drawn, so they're small.
-    "shade-left": (400, 4, box("background:linear-gradient(90deg,rgba(14,9,26,.94) 0,rgba(14,9,26,.86) 44%,rgba(14,9,26,.5) 70%,rgba(14,9,26,0) 100%)")),
-    "shade-foot": (4, 200, box("background:linear-gradient(0deg,rgba(14,9,26,.95) 0,rgba(14,9,26,.82) 45%,rgba(14,9,26,0) 100%)")),
 }
 for name, path in ICONS.items():
     PICTURES[f"icon-{name}"] = (26, 26, stroke(path, DIM))
     PICTURES[f"icon-{name}-on"] = (26, 26, stroke(path, TEAL))
+
+
+# How dark the menu's background is, from the edge of the screen inwards.
+SHADES = {"shade-left": [(0, .94), (.44, .86), (.7, .5), (1, 0)], "shade-foot": [(0, .95), (.45, .82), (1, 0)]}
+
+
+def curve(stops, at):
+    """Through every stop without a corner, which the eye would see as a line."""
+    n = len(stops)
+    rise = [(stops[i + 1][1] - stops[i][1]) / (stops[i + 1][0] - stops[i][0]) for i in range(n - 1)]
+    # Level at the far end, so that the fade has no edge.
+    slope = [rise[0], *(2 / (1 / a + 1 / b) for a, b in zip(rise, rise[1:])), 0]
+    i = next(i for i in range(n - 1) if at <= stops[i + 1][0])
+    (x0, y0), (x1, y1) = stops[i], stops[i + 1]
+    w = x1 - x0
+    t = (at - x0) / w
+    return ((2 * t**3 - 3 * t**2 + 1) * y0 + (t**3 - 2 * t**2 + t) * w * slope[i]
+            + (3 * t**2 - 2 * t**3) * y1 + (t**3 - t**2) * w * slope[i + 1])
+
+
+def shade(stops, across, size=800, thick=8):
+    """A fade as a PNG, one color with only its opacity changing. Not drawn by the
+    browser like the rest: that speckles a fade to hide its steps, and this one is
+    stretched over the screen, which turns every speck into a long stripe."""
+    color = bytes.fromhex(INK[1:])
+    line = [color + bytes([round(255 * curve(stops, i / (size - 1)))]) for i in range(size)]
+    rows = [b"".join(line)] * thick if across else [pixel * thick for pixel in reversed(line)]
+    wide, high = (size, thick) if across else (thick, size)
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", wide, high, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + row for row in rows), 9)) + chunk(b"IEND", b""))
 
 
 def main():
@@ -128,6 +161,8 @@ def main():
             page.set_content(f'<body style="margin:0;background:transparent"><div style="position:relative;width:{w}px;height:{h}px">{body}</div></body>')
             page.screenshot(path=str(OUT / f"{name}.png"), omit_background=True)
         browser.close()
+    for name, stops in SHADES.items():
+        (OUT / f"{name}.png").write_bytes(shade(stops, across=name == "shade-left"))
     # The app's own typeface, as the plain font files the overlay can load.
     for weight, name in ((500, "Medium"), (700, "Bold")):
         font = TTFont(ROOT / "frontend/public/fonts/Manrope-Variable.woff2")
