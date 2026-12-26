@@ -138,7 +138,7 @@ export function CreatePicker(props: {
         </div>
         {props.hasVicehook && props.menuKey !== null && (
           <small>
-            In the game: press <kbd>{props.menuKey}</kbd>, then Record, Plan a route.
+            In the game: press <kbd>{props.menuKey}</kbd>, then Plan a route.
           </small>
         )}
       </section>
