@@ -341,8 +341,20 @@ fn skipped(name: &str) -> bool {
     name.starts_with(['$', '.']) || SKIP.iter().any(|skip| name.eq_ignore_ascii_case(skip))
 }
 
-/// Goes through `places`, the nearest folders first, for `time` at most.
-fn search(places: Vec<(PathBuf, usize)>, time: Duration) -> Vec<Found> {
+/// Whether this is only a program that was downloaded, without the game it needs
+/// in its folder. It can run from there, but a copy beside the game is the one
+/// that's played.
+fn is_loose(found: &Found) -> bool {
+    found.layer.is_told_the_game()
+        && !found
+            .root
+            .join(crate::runner::contracts::TITLE_EXE)
+            .is_file()
+}
+
+/// Goes through `places`, the nearest folders first, for `time` at most, or until
+/// `wanted` is found (any layer, for `None`).
+fn search(places: Vec<(PathBuf, usize)>, time: Duration, wanted: Option<LayerId>) -> Vec<Found> {
     let until = Instant::now() + time;
     let mut out: Vec<Found> = Vec::new();
     // One place after another, so a big drive doesn't hold up Downloads.
@@ -350,13 +362,17 @@ fn search(places: Vec<(PathBuf, usize)>, time: Duration) -> Vec<Found> {
         let mut queue = VecDeque::from([(place, deep)]);
         while let Some((dir, deep)) = queue.pop_front() {
             if Instant::now() >= until {
-                return out;
+                return best_first(out, wanted);
             }
             if let Some(found) = layer_at(&dir) {
+                let loose = is_loose(&found);
                 if !out.contains(&found) {
                     out.push(found);
                 }
-                continue;
+                // A download's folder can have other layers in it.
+                if !loose {
+                    continue;
+                }
             }
             if deep == 0 {
                 continue;
@@ -374,13 +390,21 @@ fn search(places: Vec<(PathBuf, usize)>, time: Duration) -> Vec<Found> {
             );
         }
         // Its own folders had it: no need to go through every drive.
-        if !out.is_empty() {
+        let is_it =
+            |found: &Found| wanted.is_none_or(|layer| found.layer == layer) && !is_loose(found);
+        if out.iter().any(is_it) {
             break;
         }
     }
-    // Of several versions, the newest.
-    out.sort_by_key(|found| std::cmp::Reverse(age(found)));
-    out
+    best_first(out, wanted)
+}
+
+/// Of several versions, the newest, and one beside the game before any other. One
+/// that isn't only counts for somebody who picked that layer.
+fn best_first(mut found: Vec<Found>, wanted: Option<LayerId>) -> Vec<Found> {
+    found.retain(|found| wanted == Some(found.layer) || !is_loose(found));
+    found.sort_by_key(|found| (is_loose(found), std::cmp::Reverse(age(found))));
+    found
 }
 
 fn age(found: &Found) -> Option<SystemTime> {
@@ -508,6 +532,8 @@ pub(crate) fn same_folder(a: &Path, b: &Path) -> bool {
 pub fn spawn(handle: AppHandle, app: SharedApp) {
     let look = move || {
         let mut searched: Option<Instant> = None;
+        // The layer that was picked then: another one is searched for at once.
+        let mut picked: Option<LayerId> = None;
         let mut followed: Option<PathBuf> = None;
         // The game whose loaded plugins VIceBench talks to already.
         let mut met: Option<u32> = None;
@@ -528,6 +554,10 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                 Some(exe) => (layer_of(exe), true),
                 None => running(),
             };
+            if config.runner != picked {
+                picked = config.runner;
+                searched = None;
+            }
             let lost = config
                 .active_runner()
                 .is_none_or(|layer| missing(&config, layer));
@@ -550,12 +580,18 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                 && still_lost
                 && searched.is_none_or(|at| at.elapsed() >= SEARCH_AGAIN)
             {
-                found.extend(search(places(), SEARCH_FOR));
+                found.extend(search(places(), SEARCH_FOR, config.runner));
                 searched = Some(Instant::now());
             } else if searched.is_none() && !still_lost {
                 searched = Some(Instant::now());
             }
 
+            // ViceHook made new copies of the plugins, with the game still open.
+            if met.is_some()
+                && crate::plugin_install::copy_is_gone(&crate::commands::lock_app(&app))
+            {
+                met = None;
+            }
             // The game loads its plugins a while after it starts, so this asks
             // until they're there.
             let loaded = match pid {
@@ -594,10 +630,17 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                     met = pid;
                     just_met = true;
                 }
+                let left = !game_open
+                    && guard.active_run.is_none()
+                    && crate::plugin_install::leave_vicehooks_copy(&mut guard);
                 let learned = started
                     .is_some_and(|(layer, args)| remember_start(&mut guard, layer, args))
                     .then(String::new);
-                moved.or(news).or(connected.flatten()).or(learned)
+                moved
+                    .or(news)
+                    .or(connected.flatten())
+                    .or(learned)
+                    .or(left.then(String::new))
             };
             if let Some(news) = news {
                 // Off the lock, like every other write.
@@ -675,6 +718,7 @@ mod tests {
         let found = search(
             vec![(dir.path().join("Downloads"), 3)],
             Duration::from_secs(30),
+            None,
         );
         assert_eq!(
             found,
@@ -685,15 +729,49 @@ mod tests {
         );
     }
 
+    /// The download that was left in Downloads isn't the Darner that's played, and
+    /// doesn't hide the layers in the folders beside it.
+    #[test]
+    fn a_program_beside_the_game_comes_before_a_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = dir.path().join("Downloads");
+        file(&downloads.join("darner.exe"));
+        larp(&downloads.join("larp"));
+        let game = dir.path().join("drive").join("Game");
+        let places = || vec![(downloads.clone(), 3), (dir.path().join("drive"), 3)];
+        let look = |wanted| search(places(), Duration::from_secs(30), wanted);
+        let roots = |found: Vec<Found>, layer| -> Vec<PathBuf> {
+            let of_it = found.into_iter().filter(|found| found.layer == layer);
+            of_it.map(|found| found.root).collect()
+        };
+        // Better than nothing, for somebody who picked it.
+        assert_eq!(
+            roots(look(Some(LayerId::DARNER)), LayerId::DARNER),
+            std::slice::from_ref(&downloads)
+        );
+        file(&game.join("darner.exe"));
+        file(&game.join(crate::runner::contracts::TITLE_EXE));
+        assert_eq!(
+            roots(look(Some(LayerId::DARNER)), LayerId::DARNER),
+            [game.clone(), downloads.clone()]
+        );
+        let any = look(None);
+        assert_eq!(
+            roots(any.clone(), LayerId::LARP_MORE_BETTER),
+            [downloads.join("larp")]
+        );
+        assert!(roots(any, LayerId::DARNER).is_empty());
+    }
+
     #[test]
     fn doesnt_go_deeper_or_longer_than_it_should() {
         let dir = tempfile::tempdir().unwrap();
         larp(&dir.path().join("a").join("b").join("c"));
         larp(&dir.path().join("node_modules").join("x"));
         let place = |deep| vec![(dir.path().to_path_buf(), deep)];
-        assert!(search(place(2), Duration::from_secs(30)).is_empty());
-        assert_eq!(search(place(3), Duration::from_secs(30)).len(), 1);
-        assert!(search(place(3), Duration::ZERO).is_empty());
+        assert!(search(place(2), Duration::from_secs(30), None).is_empty());
+        assert_eq!(search(place(3), Duration::from_secs(30), None).len(), 1);
+        assert!(search(place(3), Duration::ZERO, None).is_empty());
     }
 
     #[test]

@@ -43,7 +43,7 @@ struct SourceConfig {
 }
 
 /// The one path every runner's registry lives at upstream. Public so the
-/// feed publisher (`src/bin/feed_publish.rs`) can spell the same source the
+/// feed publisher (`examples/feed_publish.rs`) can spell the same source the
 /// app's fallback fetch reaches.
 pub const SETTINGS_PATH: &str = "crates/larp-game/src/settings.rs";
 
