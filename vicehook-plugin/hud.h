@@ -1267,8 +1267,8 @@ inline void tick() {
     draw::g_alpha = 1.0f;
     if (route && (m.view == View::Closed || m.view == View::Menu)) drawTimeline();
     if (g_state.recording) drawRecording();
-    // Its tip is a little inside the picture.
-    if (g_mouse.on && g_mouse.draw && m.view != View::Closed) draw::picture("pointer", g_mouseX - 3, g_mouseY - 3, 28, 32);
+    // As large as Windows' own at 1080p. Its tip is a little inside the picture.
+    if (g_mouse.on && g_mouse.draw && m.view != View::Closed) draw::picture("pointer", g_mouseX - 1.7f, g_mouseY - 1.7f, 15.75f, 18);
     useMouse();
 }
 

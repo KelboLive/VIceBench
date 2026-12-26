@@ -23,7 +23,7 @@ every release is tagged `vX.Y.Z` and published on
 - **The in-game menu says what things do.** The Record tab is called **Create**, since every kind of scene is made there,
   and **Plan a route** is under Travel as well. **Save start point** is now **Set camera route start**: it never
   applied to other scenes, as it used to say. An orbit's pace, the vehicle, weapon and camera tilt have
-  plainer names, and the menu says when it isn't connected to VIceBench.
+  plainer names, and the menu says when it isn't connected to VIceBench. Its mouse pointer is about as large as Windows' own.
 
 ### Fixed
 
