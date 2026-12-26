@@ -30,6 +30,18 @@ use crate::{
     store_util::{list_json, write_atomic},
 };
 
+/// The same without sorting the rest: `values` can be in any order, and is in
+/// another one afterwards.
+fn percentile_low(values: &mut [f64], fraction: f64) -> f64 {
+    let count = ((values.len() as f64 * fraction).ceil() as usize).max(1);
+    if count < values.len() {
+        values.select_nth_unstable_by(count - 1, f64::total_cmp);
+    }
+    let lowest = &mut values[..count];
+    lowest.sort_unstable_by(f64::total_cmp);
+    percentile_low_of_sorted(lowest, 1.0)
+}
+
 /// The slowest `fraction` of a sorted sample list, averaged — the standard
 /// "1% low" / "0.1% low" a player actually feels. `sorted` must already be
 /// ascending; shared by [`Stats::compute`] (end-of-run, over every sample)
@@ -97,9 +109,7 @@ pub fn low_pct_over_time(samples: &[Snapshot], bucket_ms: u64) -> Vec<LowPctPoin
 }
 
 /// The live 1% low / 0.1% low FPS over whatever an in-progress run has
-/// sampled so far — re-sorted every call rather than tracked incrementally,
-/// which is cheap at the telemetry pump's ~10 Hz cadence even for a
-/// multi-minute run (a few thousand f64s). `(0.0, 0.0)` for no samples yet,
+/// sampled so far, picked out of all of them each time. `(0.0, 0.0)` for no samples yet,
 /// matching [`Stats::compute`]'s empty-run convention. Pub(crate): read by
 /// `telemetry.rs` each tick to populate `RunStatus.low_1pct_fps`/
 /// `low_0_1pct_fps`, the same figures [`Stats::compute`] reports once the
@@ -109,11 +119,10 @@ pub(crate) fn live_fps_percentile_lows(samples: &[Snapshot]) -> (f64, f64) {
     if samples.is_empty() {
         return (0.0, 0.0);
     }
-    let mut fps_sorted: Vec<f64> = samples.iter().map(|s| s.fps).collect();
-    fps_sorted.sort_by(f64::total_cmp);
+    let mut fps: Vec<f64> = samples.iter().map(|s| s.fps).collect();
     (
-        percentile_low_of_sorted(&fps_sorted, 0.01),
-        percentile_low_of_sorted(&fps_sorted, 0.001),
+        percentile_low(&mut fps, 0.01),
+        percentile_low(&mut fps, 0.001),
     )
 }
 
@@ -1905,6 +1914,32 @@ mod tests {
             let parsed =
                 chrono::DateTime::parse_from_rfc3339(input).expect("rfc3339 case input must parse");
             assert_eq!(parsed.to_rfc3339(), expected, "rfc3339 case {}", case.name);
+        }
+    }
+
+    /// Picking the slowest frames out gives what sorting them all does, to the
+    /// last digit: the saved numbers have to match the live ones.
+    #[test]
+    fn the_lows_are_the_same_without_sorting_everything() {
+        let mut seed = 7u64;
+        for n in [1usize, 2, 9, 99, 100, 101, 1000, 5003] {
+            let fps: Vec<f64> = (0..n)
+                .map(|_| {
+                    seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    20.0 + (seed >> 40) as f64 / 97.0 % 400.0
+                })
+                .collect();
+            let samples: Vec<Snapshot> = fps.iter().map(|f| snapshot(0, *f, 1.0)).collect();
+            let mut sorted = fps;
+            sorted.sort_by(f64::total_cmp);
+            assert_eq!(
+                super::live_fps_percentile_lows(&samples),
+                (
+                    super::percentile_low_of_sorted(&sorted, 0.01),
+                    super::percentile_low_of_sorted(&sorted, 0.001)
+                ),
+                "{n} samples"
+            );
         }
     }
 

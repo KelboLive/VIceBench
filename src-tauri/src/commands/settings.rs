@@ -1,7 +1,5 @@
 use super::*;
 
-use std::sync::Arc;
-
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
@@ -596,7 +594,7 @@ pub fn save_app_config(
         if let Err(e) = save_result {
             warnings.push(e);
         }
-        a.history = Arc::new(history);
+        a.set_history(history);
         a.ab_tests = ab_tests;
         a.ab_tests_unreadable = ab_tests_unreadable;
         a.watches = watches;

@@ -82,6 +82,17 @@ pub const SCENE_TEMPLATES: &[SceneTemplate] = &[
 /// scenes bundled yet, which is the common case until someone records
 /// and commits them.
 pub fn install_reference_pack(pack_dir: &Path, scenes_dir: &Path) -> Result<(usize, Vec<String>)> {
+    // Anything shipped in the reference pack IS a reference scene, also when the
+    // file is from before the flag: the suite goes by it. See `Macro::reference`.
+    install_pack(pack_dir, scenes_dir, |scene| scene.reference = true)
+}
+
+/// Copies the scenes in `pack_dir` into `scenes_dir`, each as `stamp` leaves it.
+pub(crate) fn install_pack(
+    pack_dir: &Path,
+    scenes_dir: &Path,
+    stamp: impl Fn(&mut Macro),
+) -> Result<(usize, Vec<String>)> {
     if !pack_dir.is_dir() {
         return Ok((0, Vec::new()));
     }
@@ -94,27 +105,16 @@ pub fn install_reference_pack(pack_dir: &Path, scenes_dir: &Path) -> Result<(usi
         std::fs::read_dir(pack_dir).with_context(|| format!("reading {}", pack_dir.display()))?;
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().is_none_or(|e| e != "json")
-            || !path.to_string_lossy().ends_with(".vmacro.json")
-        {
+        if !path.to_string_lossy().ends_with(".vmacro.json") {
             continue;
         }
-        let mut bundled = Macro::load(&path)
-            .with_context(|| format!("reading bundled scene {}", path.display()))?;
-        // Anything shipped in the reference pack IS a reference scene, so stamp
-        // the flag even if the bundled file predates it (or was hand-edited) —
-        // that keeps the suite running it regardless of its stored name. See
-        // `Macro::reference`.
-        bundled.reference = true;
-        // Skip by the SAME filename `Macro::save` will write
-        // (`sanitize_filename`), not by the stored name: two different names
-        // can sanitize to one filename ("Race 1" and "Race_1" both become
-        // "Race_1"), so a name-only check would let a colliding scene fall
-        // through to `save`, which bails on the collision and — via `?` —
-        // aborts the WHOLE pack (M7). A taken target file means either the
-        // user already saved this exact scene (keep theirs) or a differently
-        // named scene occupies the slot (don't clobber, don't abort): skip
-        // either, so one collision never sinks the rest of the pack.
+        let mut bundled =
+            Macro::load(&path).with_context(|| format!("reading bundled {}", path.display()))?;
+        stamp(&mut bundled);
+        // By the file `Macro::save` will write, not by name: two names can make one
+        // file name ("Race 1" and "Race_1"), and `save` refuses a file that's there,
+        // which would end the whole pack. A taken file is the person's own version
+        // or another scene of theirs, and either stays.
         let target = scenes_dir.join(format!(
             "{}.vmacro.json",
             crate::input_macro::sanitize_filename(&bundled.name)

@@ -196,23 +196,13 @@ pub(crate) fn stop_benchmark_inner(app: &SharedApp) -> Result<AppState, String> 
     // Phase 2 (UNLOCKED): the blocking save — the git/exe-hash probe, the
     // config reads, and the file writes. Telemetry keeps streaming and every
     // other command stays responsive while a ~100 MB executable is hashed.
-    // Phase 2b (UNLOCKED): the History rescan the publish needs — O(every
-    // saved run) and growing unboundedly, so it must not run under the lock
-    // (same split as `delete_run_inner`). Only when the save succeeded; the
-    // publish ignores it otherwise.
     // Phase 3 (locked): publish the outcome (toast, last-finished-run, History,
     // suite advance) — same three-phase split as `request_start_benchmark`.
     match pending {
         None => snapshot_only(app),
         Some(pending) => {
-            let store = pending.store();
             let (record, result) = pending.save();
-            let history = if result.is_ok() {
-                Some(store.list_with_failures())
-            } else {
-                None
-            };
-            mutate(app, move |a| a.publish_run_save(record, result, history))
+            mutate(app, move |a| a.publish_run_save(record, result))
         }
     }
 }
@@ -521,6 +511,52 @@ pub(crate) fn get_run_detail_inner(app: &SharedApp, id: String) -> Result<RunDet
 #[tauri::command(async)]
 pub fn get_run_detail(app: State<'_, SharedApp>, id: String) -> Result<RunDetail, String> {
     get_run_detail_inner(&app, id)
+}
+
+/// Every saved run, newest first, with the `history_rev` it's for.
+#[derive(Serialize)]
+pub struct History {
+    pub rev: u64,
+    pub runs: Arc<Vec<RunRecord>>,
+}
+
+/// Reads the runs folder again, for runs that were put there by hand.
+pub(crate) fn find_runs_inner(app: &SharedApp) -> Result<AppState, String> {
+    let store = extract(app, |a| a.run_store.clone())?;
+    let (records, failed) = store.list_with_failures();
+    mutate(app, move |a| {
+        let known: std::collections::HashSet<&str> =
+            a.history.iter().map(|run| run.id.as_str()).collect();
+        let found = records
+            .iter()
+            .filter(|run| !known.contains(run.id.as_str()))
+            .count();
+        a.publish_history(records, failed);
+        if failed == 0 {
+            a.notify(
+                match found {
+                    0 => "No new runs.".to_string(),
+                    1 => "Found 1 new run.".to_string(),
+                    n => format!("Found {n} new runs."),
+                },
+                MessageKind::Info,
+            );
+        }
+    })
+}
+
+#[tauri::command(async)]
+pub fn find_runs(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    find_runs_inner(&app)
+}
+
+#[tauri::command(async)]
+pub fn list_history(app: State<'_, SharedApp>) -> Result<History, String> {
+    let guard = crate::commands::lock_app(&app);
+    Ok(History {
+        rev: guard.history_rev,
+        runs: guard.history.clone(),
+    })
 }
 
 /// The Repeatability panel's data: run-to-run variance for every scene run

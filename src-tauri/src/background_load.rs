@@ -23,7 +23,7 @@
 
 use std::time::{Duration, Instant};
 
-use sysinfo::{ProcessesToUpdate, System};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 /// How often the background-load sampler refreshes the process list. The
 /// telemetry loop polls at 20 Hz, but enumerating every process is the
@@ -85,8 +85,9 @@ pub struct BackgroundWatch {
     self_exe: String,
     /// When the last full process enumeration happened.
     last_scan: Option<Instant>,
-    /// Accumulated samples for the BackgroundStats.
-    samples: Vec<BackgroundSample>,
+    /// So far, with sums where the averages go.
+    sum: BackgroundStats,
+    cpu_sum: f64,
 }
 
 impl BackgroundWatch {
@@ -98,7 +99,8 @@ impl BackgroundWatch {
             game_exe: game_exe.into(),
             self_exe: self_exe.into(),
             last_scan: None,
-            samples: Vec::new(),
+            sum: BackgroundStats::default(),
+            cpu_sum: 0.0,
         }
     }
 
@@ -113,15 +115,17 @@ impl BackgroundWatch {
         }
 
         self.last_scan = Some(Instant::now());
-        self.sys.refresh_processes(ProcessesToUpdate::All, true);
+        // While the game is being measured: nothing that isn't used. A program's
+        // path doesn't change, so it's asked for once.
+        self.sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing()
+                .with_cpu()
+                .with_memory()
+                .with_exe(UpdateKind::OnlyIfNotSet),
+        );
 
-        // `refresh_processes(All, true)` above already refreshed CPU + memory
-        // (plus disk usage + exe) for EVERY process, so summing the background
-        // processes' readings directly is correct. The old code collected
-        // background PIDs then re-fetched each one's CPU/memory with a per-PID
-        // `refresh_processes_specifics` — pure redundant OS work, since the
-        // full refresh had just produced those exact readings (~200 background
-        // processes × 2 Hz ≈ 400 extra refreshes/sec, all thrown away).
         let mut cpu_sum = 0.0;
         let mut ram_sum = 0.0;
         for process in self.sys.processes().values() {
@@ -145,33 +149,22 @@ impl BackgroundWatch {
             cpu_percent: cpu_sum,
             ram_mb: ram_sum,
         };
-        self.samples.push(sample);
+        let sum = &mut self.sum;
+        sum.sample_count += 1;
+        self.cpu_sum += f64::from(sample.cpu_percent);
+        sum.avg_ram_mb += sample.ram_mb;
+        sum.peak_cpu_percent = sum.peak_cpu_percent.max(sample.cpu_percent);
+        sum.peak_ram_mb = sum.peak_ram_mb.max(sample.ram_mb);
         Some(sample)
     }
 
-    /// Computes the accumulated BackgroundStats from all samples.
+    /// What it has come to so far.
     pub fn stats(&self) -> BackgroundStats {
-        if self.samples.is_empty() {
-            return BackgroundStats::default();
-        }
-
-        let sample_count = self.samples.len() as u32;
-        let avg_cpu_percent =
-            self.samples.iter().map(|s| s.cpu_percent).sum::<f32>() / sample_count as f32;
-        let peak_cpu_percent = self
-            .samples
-            .iter()
-            .map(|s| s.cpu_percent)
-            .fold(0.0, f32::max);
-        let avg_ram_mb = self.samples.iter().map(|s| s.ram_mb).sum::<f64>() / sample_count as f64;
-        let peak_ram_mb = self.samples.iter().map(|s| s.ram_mb).fold(0.0, f64::max);
-
+        let count = f64::from(self.sum.sample_count.max(1));
         BackgroundStats {
-            avg_cpu_percent,
-            peak_cpu_percent,
-            avg_ram_mb,
-            peak_ram_mb,
-            sample_count,
+            avg_cpu_percent: (self.cpu_sum / count) as f32,
+            avg_ram_mb: self.sum.avg_ram_mb / count,
+            ..self.sum.clone()
         }
     }
 }

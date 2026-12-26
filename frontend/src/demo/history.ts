@@ -155,8 +155,11 @@ export function buildHistory(): HistoryEntry[] {
 
 /** The live history the UI reads. `installDemo` seeds it via `setHistory`. */
 export let history: HistoryEntry[] = [];
+/** Goes up with every change, as `history_rev` does. */
+export let historyRev = 0;
 
 /** Replace the whole history (the only cross-module reassignment path). */
 export function setHistory(entries: HistoryEntry[]): void {
   history = entries;
+  historyRev += 1;
 }

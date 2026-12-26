@@ -219,7 +219,7 @@ impl ActiveRun {
 
     /// Nothing counts before `started_at`: the lead-in is the player standing
     /// still, which would flatter every scene.
-    pub fn ingest(&mut self, rows: Vec<Snapshot>) {
+    pub fn ingest(&mut self, rows: &[Snapshot]) {
         if Instant::now() < self.started_at {
             return;
         }
@@ -227,7 +227,7 @@ impl ActiveRun {
             if let Some(hitch) = self.hitch_detector.observe(row.t_ms, row.frame_ms) {
                 self.hitches.push(hitch);
             }
-            self.samples.push(row);
+            self.samples.push(*row);
         }
         // It sorts every sample so far: less often as there are more, or a long
         // run would spend more and more of the CPU it's measuring.
@@ -369,15 +369,6 @@ pub struct PendingRunSave {
 }
 
 impl PendingRunSave {
-    /// The store handle that will perform the save, so the caller can do the
-    /// post-save History rescan OFF the shared-state lock — the rescan is
-    /// O(every saved run) and grows unboundedly, so it must not run under the
-    /// lock (same split as `delete_run_inner`). Call BEFORE `save`, which
-    /// consumes the struct.
-    pub fn store(&self) -> RunStore {
-        self.store.clone()
-    }
-
     /// Phase 2 of the run save: the blocking probe + config reads + file
     /// writes. MUST be called with the global state lock RELEASED — that is the
     /// whole point of the split. Returns the completed record (build identity
@@ -583,6 +574,9 @@ pub struct App {
     /// let the game overwrite the backup when it exits.
     pub startup_swap_recovered: bool,
     pub last_finished_run: Option<RunRecord>,
+    /// The stutters of the run that was just stopped, and when it had started:
+    /// the telemetry thread takes them, for the ones it hasn't sent yet.
+    pub finished_hitches: Option<(Instant, Vec<Hitch>)>,
     /// The A/B session + arm runs started from now on are tagged with, so
     /// repetitions of the same arm accumulate without re-picking. Stamped
     /// onto the run record at stop; persists across runs until cleared or
@@ -736,8 +730,11 @@ pub struct App {
     /// (run unconditionally on *every* command dispatch, not just
     /// history-related ones) is a refcount bump instead of a deep copy of
     /// every saved run's metadata — which only grows as more runs pile up.
-    /// Only [`Self::refresh_history`] ever replaces the pointee.
+    /// Only [`Self::set_history`] and [`Self::publish_run_save`] change it.
     pub history: Arc<Vec<RunRecord>>,
+    /// Goes up with every change to `history`: the window has it already as long
+    /// as this is the same.
+    pub history_rev: u64,
 
     /// Cached copy of every persisted A/B session, newest first — mirrors
     /// `history`/`scenes`: read from disk once at startup and refreshed
@@ -962,7 +959,9 @@ impl App {
             pending_creator_run: None,
             relaunch_transition_in_flight: false,
             startup_swap_recovered: false,
+            history_rev: 0,
             last_finished_run: None,
+            finished_hitches: None,
             active_ab: None,
             scenes,
             selected_scene: None,
@@ -1067,6 +1066,7 @@ pub(crate) fn epoch_app() -> App {
         relaunch_transition_in_flight: false,
         startup_swap_recovered: false,
         last_finished_run: None,
+        finished_hitches: None,
         active_ab: None,
         scenes: Vec::new(),
         selected_scene: None,
@@ -1102,6 +1102,7 @@ pub(crate) fn epoch_app() -> App {
         driver_label: String::new(),
         driver_label_is_manual: false,
         history: Arc::new(Vec::new()),
+        history_rev: 0,
         ab_tests: Vec::new(),
         ab_tests_unreadable: 0,
         watches: Vec::new(),

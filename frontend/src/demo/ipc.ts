@@ -47,7 +47,7 @@ import {
   defaultSceneState,
   sanitizeFilename,
 } from './data';
-import { history, setHistory } from './history';
+import { history, historyRev, setHistory } from './history';
 import { computeSegments } from './series';
 import { isValidAbId, makeAbId, makeWatchId, toLocalRfc3339 } from './runid';
 import { clamp, round1 } from './rng';
@@ -443,6 +443,11 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       return null;
     case 'problem_report':
       return PROBLEM_REPORT;
+    case 'find_runs':
+      // No folder to put runs in.
+      return buildState();
+    case 'list_history':
+      return { rev: historyRev, runs: history.map(e => e.record) };
     case 'get_run_detail': {
       const id = typeof args.id === 'string' ? args.id : '';
       const entry = history.find((e) => e.record.id === id);

@@ -540,13 +540,14 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
         // The game whose arguments were read.
         let mut read: Option<u32> = None;
         loop {
-            let (config, playing, pid, waiting) = {
+            let (config, playing, pid, waiting, measuring) = {
                 let guard = crate::commands::lock_app(&app);
                 (
                     guard.config.clone(),
                     guard.monitor.exe_path(),
                     guard.monitor.pid(),
                     guard.setup_waiting,
+                    guard.active_run.is_some(),
                 )
             };
             // Attached already: that's the program, without going through them all.
@@ -593,9 +594,12 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                 met = None;
             }
             // The game loads its plugins a while after it starts, so this asks
-            // until they're there.
+            // until they're there. Not while it's being measured: `connect` has to
+            // wait for the end of that, too.
             let loaded = match pid {
-                Some(pid) if met != Some(pid) => crate::process_util::loaded_files(pid),
+                Some(pid) if met != Some(pid) && !measuring => {
+                    crate::process_util::loaded_files(pid)
+                }
                 _ => Vec::new(),
             };
             let started = match (&current, pid) {

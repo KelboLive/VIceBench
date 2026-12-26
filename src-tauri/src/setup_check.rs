@@ -154,7 +154,7 @@ fn look(app: &SharedApp) -> Result<Facts, String> {
             }),
         )
     };
-    let report = contract_check::check(&config);
+    let files = contract_check::check(&config);
     let settings = config
         .resolve_settings_ini_path()
         .map_or(Settings::Unknown, |file| settings_at(&file));
@@ -193,15 +193,9 @@ fn look(app: &SharedApp) -> Result<Facts, String> {
         }
     });
     Ok(Facts {
-        layer: report.runner.map(|layer| layer.display_name().to_string()),
-        missing: report
-            .rows
-            .iter()
-            // It has a row of its own.
-            .filter(|row| !row.ok && row.check != contract_check::SETTINGS_ROW)
-            .map(|row| row.expected.clone())
-            .collect(),
-        folder: report.root,
+        layer: files.layer.map(|layer| layer.display_name().to_string()),
+        missing: files.missing,
+        folder: files.root,
         settings,
         free_mb: free_mb(&data),
         data,

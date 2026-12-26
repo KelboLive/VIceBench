@@ -125,6 +125,7 @@
           "tool_version": "vicebench 0.4.0"
         },
         "history": [],
+        "history_rev": 0,
         "hotkey_label": null,
         "hud_enabled": false,
         "hud_hotkey_label": null,
@@ -445,6 +446,7 @@
             "target_exe": "game_scarlett_master.exe"
           }
         ],
+        "history_rev": 0,
         "hotkey_label": "F10",
         "hud_enabled": true,
         "hud_hotkey_label": null,
@@ -953,6 +955,7 @@
           "tool_version": "vicebench 0.4.0"
         },
         "history": [],
+        "history_rev": 0,
         "hotkey_label": null,
         "hud_enabled": false,
         "hud_hotkey_label": null,

@@ -90,9 +90,9 @@ pub(crate) fn delete_scene_inner(app: &SharedApp, index: usize) -> Result<AppSta
         guard.selected_scene = Some(sel - 1);
     }
     // The suite queue stores scene names (not indices), so it survives
-    // the re-sort from refresh_scenes. If the deleted scene was in the
-    // queue, advance_suite_if_active will skip it and notify the user.
-    guard.refresh_scenes();
+    // this. If the deleted scene was in the queue, advance_suite_if_active
+    // will skip it and notify the user.
+    guard.scenes.remove(index);
     Ok(snapshot(&guard))
 }
 
@@ -169,7 +169,7 @@ pub(crate) fn rename_scene_inner(
     // A rename keeps the scene at the SAME index — the list is ordered by
     // `created_at`, which the rename doesn't touch — so `selected_scene` and
     // `suite_queue` stay valid and need no repair (unlike `delete_scene`).
-    guard.refresh_scenes();
+    guard.scenes[idx] = (new_path, macro_);
     Ok(snapshot(&guard))
 }
 
@@ -325,8 +325,8 @@ pub(crate) fn plan_scene_inner(
         scene.created_at = chrono::Local::now().to_rfc3339();
         stamp_creator(a, &mut scene, captured);
         match scene.save(&a.config.scenes_dir_abs()) {
-            Ok(()) => {
-                a.refresh_scenes_preserving_selection();
+            Ok(path) => {
+                a.scene_saved(path);
                 a.notify(format!("\"{}\" is saved.", scene.name), MessageKind::Info);
             }
             Err(e) => refused = Some(format!("Couldn't save the scene: {e:#}")),
@@ -402,13 +402,10 @@ pub(crate) fn save_scene_inner(
         }
         stamp_creator(a, &mut to_save, captured);
         match to_save.save(&a.config.scenes_dir_abs()) {
-            Ok(()) => {
+            Ok(path) => {
                 a.pending_macro = None;
                 a.recording_name.clear();
-                // Selection-preserving refresh: the new scene sorts to the top
-                // (newest first), so a plain refresh would shift every existing
-                // index down and leave `selected_scene` on a different scene.
-                a.refresh_scenes_preserving_selection();
+                a.scene_saved(path);
                 a.notify("Scene saved.", MessageKind::Info);
                 saved_name = Some(name.clone());
             }
@@ -2501,18 +2498,16 @@ pub(crate) fn add_scene_inner(app: &SharedApp, text: &str) -> Result<AppState, S
             return;
         };
         scene.name.clone_from(&name);
-        if let Err(e) = scene.save(&a.config.scenes_dir_abs()) {
-            a.notify(
-                format!("Couldn't import the scene: {e:#}"),
-                MessageKind::Error,
-            );
-            return;
+        match scene.save(&a.config.scenes_dir_abs()) {
+            Ok(path) => a.scene_saved(path),
+            Err(e) => {
+                a.notify(
+                    format!("Couldn't import the scene: {e:#}"),
+                    MessageKind::Error,
+                );
+                return;
+            }
         }
-        // Selection-preserving refresh: the imported scene sorts to the
-        // top (newest first), so a plain refresh would shift every
-        // existing index down and leave `selected_scene` on a different
-        // scene.
-        a.refresh_scenes_preserving_selection();
         a.notify(
             if name == theirs {
                 format!("\"{name}\" is in your scenes.")

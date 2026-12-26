@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 /// How often the detached watch re-enumerates every process looking for
 /// the target. The telemetry loop polls at 20 Hz, but the full enumeration
@@ -115,7 +115,12 @@ impl ProcessWatch {
                 .is_none_or(|at| at.elapsed() >= DETACHED_SCAN_INTERVAL)
         {
             self.last_scan = Some(Instant::now());
-            self.sys.refresh_processes(ProcessesToUpdate::All, true);
+            // Only to find it: its path says which one it is, and doesn't change.
+            self.sys.refresh_processes_specifics(
+                ProcessesToUpdate::All,
+                true,
+                ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
+            );
             // Collect every match rather than stopping at the first: `sys.processes()`
             // is a HashMap, so a plain `.find()` would pick in iteration order --
             // effectively at random, and able to flip between polls even with

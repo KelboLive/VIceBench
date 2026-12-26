@@ -148,7 +148,8 @@ export function CompareCard({
     ).then(results => {
       if (cancelled) return;
       setSampleCache(prev => {
-        const next = new Map(prev);
+        // Only the ones on show: a long run has tens of thousands.
+        const next = new Map([...prev].filter(([id]) => overlayRuns.some(r => r.id === id)));
         for (const [id, samples] of results) next.set(id, samples);
         return next;
       });

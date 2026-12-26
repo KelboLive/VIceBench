@@ -135,10 +135,9 @@ pub fn all() -> &'static [LocationRow] {
     ROWS.as_slice()
 }
 
-/// Looks up a single row by its stable `source_id` — used to validate a
-/// picked location before it's stamped onto a scene, and by the promotion
-/// path to confirm an id a run just landed still names a real catalog row.
-pub fn find(source_id: &str) -> Option<&'static LocationRow> {
+/// Looks up a single row by its stable `source_id`.
+#[cfg(test)]
+fn find(source_id: &str) -> Option<&'static LocationRow> {
     all().iter().find(|r| r.source_id == source_id)
 }
 

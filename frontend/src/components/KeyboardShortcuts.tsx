@@ -116,7 +116,7 @@ export function KeyboardShortcutsEntry(): ReactElement {
   );
 }
 
-export function KeyboardShortcutsModal({ onClose }: { onClose: () => void }): ReactElement {
+function KeyboardShortcutsModal({ onClose }: { onClose: () => void }): ReactElement {
   const { state } = useStore();
 
   const groups: ShortcutGroup[] = state

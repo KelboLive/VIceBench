@@ -145,82 +145,53 @@ pub fn problem_report(app: State<'_, SharedApp>) -> Result<String, String> {
     Ok(crate::problem_report::write(&app))
 }
 
-/// Saves a shareable run / A-B report image the frontend has already
-/// rendered to PNG bytes (the report card is plain HTML/SVG — the webview
-/// rasterizes it client-side; this command only has to get the bytes onto
-/// disk at a path the person picks). `default_name` pre-fills the dialog so
-/// a scene-named run doesn't need retyping. No lock/unlocked split: writing
-/// a single in-memory image is not slow enough to justify one.
+/// Puts something the window has made in a file the person picks. `default_name`
+/// is what the dialog suggests, and `saved` what it's called afterwards.
+async fn save_as(
+    app: AppHandle,
+    bytes: &[u8],
+    default_name: String,
+    saved: &str,
+) -> Result<AppState, String> {
+    let state = app.state::<SharedApp>().inner().clone();
+    let picked = crate::commands::pick_save_file_named_inner(app, default_name).await?;
+    let Some(file) = picked else {
+        return snapshot_only(&state);
+    };
+    let result = crate::store_util::write_atomic(std::path::Path::new(&file), bytes);
+    mutate(&state, |a| match &result {
+        Ok(()) => a.notify(format!("{saved} to {file}"), MessageKind::Info),
+        Err(e) => a.notify(format!("Couldn't save it: {e:#}"), MessageKind::Error),
+    })
+}
+
+/// A shareable run or A/B report as a picture, which the window drew.
 #[tauri::command]
 pub async fn export_report_png_dialog(
     app: AppHandle,
     bytes: Vec<u8>,
     default_name: String,
 ) -> Result<AppState, String> {
-    let state = app.state::<SharedApp>().inner().clone();
-    let picked = crate::commands::pick_save_file_named_inner(app, default_name).await?;
-    let Some(file) = picked else {
-        let guard = crate::commands::lock_app(&state);
-        return Ok(snapshot(&guard));
-    };
-    let result = crate::store_util::write_atomic(std::path::Path::new(&file), &bytes);
-    mutate(&state, |a| match &result {
-        Ok(()) => a.notify(format!("Report saved to {file}"), MessageKind::Info),
-        Err(e) => a.notify(
-            format!("Couldn't save the report: {e:#}"),
-            MessageKind::Error,
-        ),
-    })
+    save_as(app, &bytes, default_name, "Report saved").await
 }
 
-/// Saves a shareable run / A-B report as a standalone, self-contained HTML
-/// file (the frontend serializes the report's data and markup into one
-/// string with no external references) — same shape as
-/// [`export_report_png_dialog`], just text instead of bytes.
+/// The same report as one HTML file that needs nothing else.
 #[tauri::command]
 pub async fn export_report_html_dialog(
     app: AppHandle,
     html: String,
     default_name: String,
 ) -> Result<AppState, String> {
-    let state = app.state::<SharedApp>().inner().clone();
-    let picked = crate::commands::pick_save_file_named_inner(app, default_name).await?;
-    let Some(file) = picked else {
-        let guard = crate::commands::lock_app(&state);
-        return Ok(snapshot(&guard));
-    };
-    let result = crate::store_util::write_atomic(std::path::Path::new(&file), html.as_bytes());
-    mutate(&state, |a| match &result {
-        Ok(()) => a.notify(format!("Report saved to {file}"), MessageKind::Info),
-        Err(e) => a.notify(
-            format!("Couldn't save the report: {e:#}"),
-            MessageKind::Error,
-        ),
-    })
+    save_as(app, html.as_bytes(), default_name, "Report saved").await
 }
 
-/// Saves arbitrary export text the frontend has already serialized — a
-/// run's raw per-sample CSV, its summary CSV, or its full JSON dump — to a
-/// path the person picks. Same shape as [`export_report_html_dialog`], just
-/// a content-neutral notify message: unlike the HTML export this isn't
-/// always a "report", so this is the one generic text-to-picked-path
-/// primitive the raw-data-export actions in History's detail panel share
-/// instead of each growing its own near-identical dialog command.
+/// Any other text: a run's samples or summary as CSV, all of it as JSON, a problem
+/// report.
 #[tauri::command]
 pub async fn export_text_file_dialog(
     app: AppHandle,
     text: String,
     default_name: String,
 ) -> Result<AppState, String> {
-    let state = app.state::<SharedApp>().inner().clone();
-    let picked = crate::commands::pick_save_file_named_inner(app, default_name).await?;
-    let Some(file) = picked else {
-        let guard = crate::commands::lock_app(&state);
-        return Ok(snapshot(&guard));
-    };
-    let result = crate::store_util::write_atomic(std::path::Path::new(&file), text.as_bytes());
-    mutate(&state, |a| match &result {
-        Ok(()) => a.notify(format!("Exported to {file}"), MessageKind::Info),
-        Err(e) => a.notify(format!("Couldn't export: {e:#}"), MessageKind::Error),
-    })
+    save_as(app, text.as_bytes(), default_name, "Exported").await
 }

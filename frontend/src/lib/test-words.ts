@@ -29,7 +29,7 @@ export function armName(test: AbTest, label: string): string {
 const weatherName = (id: string): string => id.replace(/^am_/, '').replace(/_/g, ' ');
 
 /** What's being tested: "Upscaler mode", "Upscaler mode in rain", "Weather". */
-export function testSubject(test: AbTest, settings: SettingRow[]): string {
+function testSubject(test: AbTest, settings: SettingRow[]): string {
   const setting = settings.find(s => s.key === test.target_setting)?.label ?? test.target_setting;
   const what =
     test.axis === 'Settings'

@@ -66,15 +66,6 @@ impl App {
         !self.config.onboarding_dismissed
     }
 
-    /// The tab the banner's "Next step" should jump to: the first
-    /// unfinished step, if any.
-    pub fn onboarding_next_tab(&self) -> Option<&'static str> {
-        self.onboarding_steps()
-            .iter()
-            .find(|s| !s.done)
-            .map(|s| s.tab)
-    }
-
     /// Locks in a permanent dismissal the moment all steps are done, so the
     /// banner never flickers back on later (e.g. if history were ever
     /// cleared). Called by the telemetry thread each tick. Suppressed once

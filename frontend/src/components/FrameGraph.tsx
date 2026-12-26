@@ -7,8 +7,8 @@
  *
  * Geometry mirrors the mockup exactly: a fixed 1120×200 viewBox stretched to
  * the card width (`preserveAspectRatio="none"`), `padL = 34` for the y-axis
- * gutter and `pad = 10` on the other three sides. Samples arrive at 10 Hz, so
- * the x window spans `(n - 1) * 0.1` seconds and the x-axis reads as real time.
+ * gutter and `pad = 10` on the other three sides. Samples are drawn evenly spaced,
+ * and the labels under them say when they were taken.
  *
  * Long runs (History renders the ENTIRE run — tens of thousands of samples)
  * are downsampled to ≤ MAX_POINTS via min/max bucketing, so spikes and valleys
@@ -19,6 +19,7 @@
 import { memo, useId, useMemo, useRef, useState, type MouseEvent, type ReactElement } from 'react';
 import type { Snapshot } from '../lib/api';
 import type { SparkMode } from '../state';
+import { ChartAxes } from './ChartAxes';
 import { CompareIcon, EmptyNote } from './EmptyNote';
 import { downsample, type GraphPoint } from '../lib/frame-graph';
 
@@ -225,15 +226,18 @@ export const FrameGraph = memo(function FrameGraph(props: {
   const gridV = gridValues(lo, hi, step);
 
   // X-axis time labels at 0, 1/3, 2/3, 1 of the span; "now" at the right end.
-  const span = (n - 1) * 0.1;
+  // By when each was taken: PresentMon reports every frame, the window's title
+  // ten or twenty times a second.
+  const secondsAt = (i: number) => (samples[i].t_ms - samples[0].t_ms) / 1000;
+  const span = secondsAt(n - 1);
   const useSecs = span < 10;
   const xTicks =
     n >= 2
       ? [0, 1 / 3, 2 / 3, 1].map(fr => {
           const idx = Math.round(fr * (n - 1));
-          const back = span * (1 - fr);
+          const back = span - secondsAt(idx);
           const label = fr === 1 || back < 0.05 ? 'now' : useSecs ? `-${back.toFixed(1)}s` : `-${Math.round(back)}s`;
-          return { left: (xOf(idx) / W) * 100, label };
+          return { at: (xOf(idx) / W) * 100, label };
         })
       : [];
 
@@ -292,22 +296,9 @@ export const FrameGraph = memo(function FrameGraph(props: {
         className="chart-tip"
         style={{ display: h === null ? 'none' : 'block', left: tipLeft, top: 6 }}
       >
-        {h === null ? '' : `t ${(h * 0.1).toFixed(1)}s · ${vals[h].toFixed(2)} ms`}
+        {h === null ? '' : `t ${secondsAt(h).toFixed(1)}s · ${vals[h].toFixed(2)} ms`}
       </div>
-      <div className="axis-y" style={{ height: H }}>
-        {gridV.map(v => (
-          <span key={v} style={{ top: `${((yOf(v) / H) * 100).toFixed(2)}%` }}>
-            {v}
-          </span>
-        ))}
-      </div>
-      <div className="axis-x">
-        {xTicks.map((t, i) => (
-          <span key={i} style={{ left: `${t.left.toFixed(2)}%` }}>
-            {t.label}
-          </span>
-        ))}
-      </div>
+      <ChartAxes height={H} x={xTicks} y={gridV.map(v => ({ at: (yOf(v) / H) * 100, label: v }))} />
     </div>
   );
 });

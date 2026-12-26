@@ -89,7 +89,7 @@ impl App {
     /// and auto-stops it when the target duration is reached.
     pub fn poll_monitor_commit(
         &mut self,
-        rows: Vec<Snapshot>,
+        rows: &[Snapshot],
         swap_results: Option<Vec<relaunch::SwapRecoveryResult>>,
         relaunch_outcome: Option<relaunch::RelaunchOutcome>,
     ) -> Option<PendingRunSave> {
@@ -153,7 +153,7 @@ impl App {
         } = self.poll_monitor_extract();
         let swap_results = swap_sites.map(relaunch::apply_swap_recovery);
         let relaunch_outcome = transition.map(relaunch::apply_relaunch_transition);
-        let pending = self.poll_monitor_commit(rows.clone(), swap_results, relaunch_outcome);
+        let pending = self.poll_monitor_commit(&rows, swap_results, relaunch_outcome);
         (rows, pending)
     }
 

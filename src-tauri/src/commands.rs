@@ -94,7 +94,12 @@ pub struct AppState {
     pub pending: Option<PendingSummary>,
     pub selected_template: Option<usize>,
     pub templates: Vec<TemplateRow>,
+    /// Always empty: the window keeps the list it has until `history_rev` is
+    /// another one, and gets it with `list_history` then
+    /// (`frontend/src/lib/history-cache.ts`). It's by far the largest part, and
+    /// every click is answered with all of this.
     pub history: Arc<Vec<RunRecord>>,
+    pub history_rev: u64,
     /// Every persisted A/B session, newest first (see [`crate::ab_test`]).
     pub ab_tests: Vec<AbTest>,
     /// How many A/B session folders exist with an `ab.json` that couldn't be
@@ -610,6 +615,15 @@ fn checkpoint_settle_remaining(app: &App) -> Option<f64> {
         .flatten()
 }
 
+pub(crate) fn onboarding_state(app: &App) -> OnboardingState {
+    let steps = app.onboarding_steps();
+    let next = steps.iter().find(|step| !step.done);
+    OnboardingState {
+        next_tab: next.map(|step| step.tab.to_string()),
+        steps,
+    }
+}
+
 fn snapshot(app: &App) -> AppState {
     let runner_options = LayerId::all()
         .iter()
@@ -742,7 +756,8 @@ fn snapshot(app: &App) -> AppState {
         pending: app.pending_macro.as_ref().map(pending_summary),
         selected_template: app.selected_template,
         templates,
-        history: app.history.clone(),
+        history: Arc::default(),
+        history_rev: app.history_rev,
         ab_tests,
         ab_tests_unreadable,
         watches,
@@ -750,10 +765,7 @@ fn snapshot(app: &App) -> AppState {
         drift,
         active_ab: app.active_ab.clone(),
         settings,
-        onboarding: app.onboarding_visible().then(|| OnboardingState {
-            steps: app.onboarding_steps(),
-            next_tab: app.onboarding_next_tab().map(str::to_string),
-        }),
+        onboarding: app.onboarding_visible().then(|| onboarding_state(app)),
         suite: suite_status(app),
         checkpoint_pending: app.checkpoint_confirm_pending,
         auto_apply: app.scene_state_auto_apply_result.as_ref().map(|r| match r {

@@ -11,27 +11,9 @@ Spawners use.
 
 ## What it does
 
-Two things, both things only Kerosene's own addon API can do (the
-separate, standalone `vicehook-plugin` can't do either — see its own
-README):
-
-**1. Reports live position.** Writes the player's position and heading
-to `position.json` in its own Kerosene data folder
-(`mods\Kerosene\addons\io.github.vicebench.control\`), about 4 times
-a second, while its "Write position file" toggle (Kerosene's Addons
-page) is on:
-
-```json
-{"valid":true,"x":123.456,"y":-987.654,"z":12.000,"heading":1.57080,"write_count":42}
-```
-
-`valid:false` means there's no player ped right now (a loading screen,
-or between sessions) — `x`/`y`/`z`/`heading` are omitted rather than
-left stale in that case. VIceBench doesn't read this file yet — see
-`../docs/kerosene-integration-proposal.md` for the open proposal to
-use it to verify a scene is actually in position before a run starts.
-
-**2. Captures and respawns a chosen vehicle.** Subscribes to Kerosene's
+The one thing only Kerosene's own addon API can do (the separate, standalone
+`vicehook-plugin` can't — see its own README): it captures and respawns a
+chosen vehicle. It subscribes to Kerosene's
 own `KEROSENE_EVENT_ENTITY_SPAWNED` and remembers the 64-bit model key
 of the last vehicle spawned through Kerosene's Vehicle Spawner, writing
 it to `last_spawn.json`:

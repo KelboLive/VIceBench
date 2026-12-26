@@ -12,9 +12,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
-
-use crate::input_macro::Macro;
+use anyhow::Result;
 
 /// Copies every bundled route file in `pack_dir` into `scenes_dir`, skipping
 /// (not overwriting) any route whose target file is already taken — keeping
@@ -24,53 +22,10 @@ use crate::input_macro::Macro;
 /// — it just means this build doesn't have any routes bundled yet, which is the
 /// common case until someone commits route files to `route-pack/`.
 ///
-/// Mirrors [`crate::scene_templates::install_reference_pack`] step for step —
-/// the same filename-keyed skip (so one collision never sinks the rest of the
-/// pack) — with one deliberate difference: bundled routes are NOT stamped
-/// `reference`. The reference flag marks the three benchmark scenes the
-/// reference suite runs; a route is a path for the closed-loop drive, not a
-/// benchmark scene, so it stays an ordinary scene the drive picks up by its
-/// waypoints.
+/// Bundled routes are NOT stamped `reference`: a route is a path for the
+/// closed-loop drive, not one of the scenes the reference suite runs.
 pub fn install_route_pack(pack_dir: &Path, scenes_dir: &Path) -> Result<(usize, Vec<String>)> {
-    if !pack_dir.is_dir() {
-        return Ok((0, Vec::new()));
-    }
-    std::fs::create_dir_all(scenes_dir)
-        .with_context(|| format!("creating {}", scenes_dir.display()))?;
-
-    let mut installed = 0usize;
-    let mut skipped = Vec::new();
-    let entries =
-        std::fs::read_dir(pack_dir).with_context(|| format!("reading {}", pack_dir.display()))?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().is_none_or(|e| e != "json")
-            || !path.to_string_lossy().ends_with(".vmacro.json")
-        {
-            continue;
-        }
-        let bundled = Macro::load(&path)
-            .with_context(|| format!("reading bundled route {}", path.display()))?;
-        // Skip by the SAME filename `Macro::save` will write
-        // (`sanitize_filename`), not by the stored name: two different names
-        // can sanitize to one filename, so a name-only check would let a
-        // colliding route fall through to `save`, which bails on the collision
-        // and — via `?` — aborts the WHOLE pack. A taken target file means
-        // either the user already has this exact route (keep theirs) or a
-        // differently named one occupies the slot (don't clobber, don't abort):
-        // skip either, so one collision never sinks the rest of the pack.
-        let target = scenes_dir.join(format!(
-            "{}.vmacro.json",
-            crate::input_macro::sanitize_filename(&bundled.name)
-        ));
-        if target.exists() {
-            skipped.push(bundled.name);
-            continue;
-        }
-        bundled.save(scenes_dir)?;
-        installed += 1;
-    }
-    Ok((installed, skipped))
+    crate::scene_templates::install_pack(pack_dir, scenes_dir, |_| {})
 }
 
 #[cfg(test)]

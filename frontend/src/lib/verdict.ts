@@ -26,7 +26,7 @@ import type { AbTest, AbVerdict, ArmDelta, ArmSummary, DriftCall, FairnessItem, 
  * "Baseline" pill instead (its own tone/label pair), so `Control` has no
  * entry here — a caller that can hand it `Control` should handle it first.
  */
-export const CALL_LABEL: Record<VerdictCall | DriftCall, string> = {
+const CALL_LABEL: Record<VerdictCall | DriftCall, string> = {
   Control: 'Baseline',
   LikelyReal: 'Likely real',
   WithinNoise: 'Within noise',

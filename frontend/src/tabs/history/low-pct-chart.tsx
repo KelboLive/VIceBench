@@ -10,6 +10,8 @@
  * bucket count is already small (one point per `LOW_PCT_BUCKET_MS`, so a
  * multi-minute run is at most a few dozen points), so none of that is needed.
  */
+import { ChartAxes } from '../../components/ChartAxes';
+import { fmtElapsed } from '../../lib/format';
 import type { ReactElement } from 'react';
 import type { LowPctPoint } from '../../lib/api';
 import { EmptyNote } from '../../components/EmptyNote';
@@ -24,18 +26,6 @@ function gridValues(lo: number, hi: number, step: number): number[] {
   const out: number[] = [];
   for (let v = Math.ceil(lo / step) * step; v < hi; v += step) out.push(v);
   return out;
-}
-
-/** `12.4s` under a minute, `1:02:30` past an hour, else `m:ss`. */
-function formatT(ms: number): string {
-  const totalS = Math.round(ms / 1000);
-  if (totalS < 60) return `${totalS}s`;
-  const h = Math.floor(totalS / 3600);
-  const m = Math.floor((totalS % 3600) / 60);
-  const s = totalS % 60;
-  const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
-  const ss = String(s).padStart(2, '0');
-  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 export function LowPctHistoryChart({ history }: { history: LowPctPoint[] }): ReactElement {
@@ -74,9 +64,9 @@ export function LowPctHistoryChart({ history }: { history: LowPctPoint[] }): Rea
     n >= 2
       ? [0, 1 / 3, 2 / 3, 1].map(fr => {
           const idx = Math.round(fr * (n - 1));
-          return { left: (xOf(idx) / W) * 100, label: formatT(history[idx].t_ms) };
+          return { at: (xOf(idx) / W) * 100, label: fmtElapsed(history[idx].t_ms) };
         })
-      : [{ left: 50, label: formatT(lastT) }];
+      : [{ at: 50, label: fmtElapsed(lastT) }];
 
   return (
     <>
@@ -91,28 +81,15 @@ export function LowPctHistoryChart({ history }: { history: LowPctPoint[] }): Rea
           {history.map((p, i) => (
             <g key={i}>
               <circle cx={xOf(i)} cy={yOf(p.low_1pct_fps)} r="2.4" style={{ fill: 'var(--accent)' }}>
-                <title>{`${formatT(p.t_ms)} · 1% low ${p.low_1pct_fps.toFixed(1)} fps`}</title>
+                <title>{`${fmtElapsed(p.t_ms)} · 1% low ${p.low_1pct_fps.toFixed(1)} fps`}</title>
               </circle>
               <circle cx={xOf(i)} cy={yOf(p.low_0_1pct_fps)} r="2.4" style={{ fill: 'var(--accent2)' }}>
-                <title>{`${formatT(p.t_ms)} · 0.1% low ${p.low_0_1pct_fps.toFixed(1)} fps`}</title>
+                <title>{`${fmtElapsed(p.t_ms)} · 0.1% low ${p.low_0_1pct_fps.toFixed(1)} fps`}</title>
               </circle>
             </g>
           ))}
         </svg>
-        <div className="axis-y" style={{ height: H }}>
-          {gridV.map(v => (
-            <span key={v} style={{ top: `${((yOf(v) / H) * 100).toFixed(2)}%` }}>
-              {v}
-            </span>
-          ))}
-        </div>
-        <div className="axis-x">
-          {xTicks.map((t, i) => (
-            <span key={i} style={{ left: `${t.left.toFixed(2)}%` }}>
-              {t.label}
-            </span>
-          ))}
-        </div>
+        <ChartAxes height={H} x={xTicks} y={gridV.map(v => ({ at: (yOf(v) / H) * 100, label: v }))} />
       </div>
       <div className="legend">
         <span>

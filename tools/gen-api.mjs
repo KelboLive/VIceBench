@@ -49,7 +49,7 @@ const OUT_REL = 'frontend/src/lib/api.generated.ts';
 // The command surface this generator was written against. A change here is
 // a deliberate surface change: update the number in the same commit, or the
 // guard below fails loudly.
-const EXPECTED_COMMAND_COUNT = 117;
+const EXPECTED_COMMAND_COUNT = 119;
 // Types that cross the boundary but are hand-written in
 // frontend/src/lib/types.ts instead of generated. The generated file imports
 // them from './types' and re-exports them (call sites keep importing from
@@ -801,15 +801,18 @@ function render(commands, closure) {
     header,
     `import { invoke as tauriInvoke } from '@tauri-apps/api/core';`,
     `import { reportCommandError } from './error-report';`,
+    `import { withHistory } from './history-cache';`,
     '',
     '// Every command returns Result<T, String>; Tauri turns an Err into a rejected',
     '// promise. Before it rejects, the error is reported to the backend\'s error log',
     '// (fire-and-forget — see frontend/src/lib/error-report.ts), so a failed command',
     '// leaves a durable trace next to the fading toast. This wrapper is emitted here',
     '// rather than hand-written, so every command — current and future — is covered.',
+    '// The saved runs travel by themselves: see frontend/src/lib/history-cache.ts.',
     'async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {',
     '  try {',
-    '    return await tauriInvoke<T>(cmd, args);',
+    "    const history = () => tauriInvoke<History>('list_history');",
+    '    return await withHistory(await tauriInvoke<T>(cmd, args), history);',
     '  } catch (err) {',
     '    reportCommandError(cmd, err);',
     '    throw err;',
