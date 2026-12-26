@@ -1,9 +1,10 @@
 // VIceBench's in-game menu and route timeline, so building a scene never
 // needs a trip out of the game.
 //
-// Three tabs: Record (a route planned on the map, in hud_plan.h, or one made by
+// Three tabs: Create (a route planned on the map, in hud_plan.h, or one made by
 // hand: walkthroughs, drives, camera routes, orbits), Travel
-// (go to a mapped place, be driven there, save a start point) and Setup
+// (go to a mapped place, plan a route too, be driven there, mark where a camera
+// route starts) and Setup
 // (vehicle, weapon, weather, wanted level, god mode). While a camera route is
 // being built its timeline stays on screen with the menu closed.
 //
@@ -256,7 +257,7 @@ inline void open() {
 // For whatever only the app can do.
 inline bool needsApp() {
     if (g_state.alive) return true;
-    say("Open VIceBench to record and save scenes");
+    say("VIceBench isn't connected. Open it to make scenes.");
     return false;
 }
 inline void ask(const std::string& action, const std::string& more = std::string()) {
@@ -379,6 +380,7 @@ inline bool planBack();
 
 inline std::vector<Row> rows() {
     std::vector<Row> out;
+    const Row plan{"route", "Plan a route", "Click where it goes on the map, then drive it, walk it or fly the camera along it.", planned(), openPlan, {}, {}};
     if (m.tab == 0) {
         if (g_state.recording) {
             out.push_back({"walk", "Stop recording", "You choose whether to save it next.", "Recording", [] { ask("stop"); }, {}, {}, true});
@@ -410,7 +412,7 @@ inline std::vector<Row> rows() {
             out.push_back({"discard", "Discard " + name, "Throw it away and start again.", "", [] { ask("discard"); }, {}, {}});
             return out;
         }
-        out.push_back({"route", "Plan a route", "Click where it goes on the map. The game drives it, walks it, or flies the camera along it.", planned(), openPlan, {}, {}});
+        out.push_back(plan);
         out.push_back({"walk", "Record a walkthrough", "Record yourself on foot, then replay it for every benchmark run.", "",
                        [] { startRecording("walk"); }, {}, {}});
         out.push_back({"drive", "Record a drive", "Record your driving, then replay it for every benchmark run.", "",
@@ -422,8 +424,8 @@ inline std::vector<Row> rows() {
                            close();
                        },
                        {}, {}});
-        out.push_back({"orbit", "Orbit this spot", "Circle the camera around where you stand. Left and right set the pace.",
-                       fmt("%.1f s a leg", m.pace / 1000.0), [] { ask("orbit", "leg_ms=" + std::to_string(m.pace) + "\n"); },
+        out.push_back({"orbit", "Orbit this spot", "Circle the camera around where you stand. Left and right set how slowly.",
+                       fmt("%.1f s a stop", m.pace / 1000.0), [] { ask("orbit", "leg_ms=" + std::to_string(m.pace) + "\n"); },
                        [](int d) { m.pace = std::clamp(m.pace + d * 500, 500, 30000); }, {}});
     } else if (m.tab == 1) {
         out.push_back({"places", "Go to a place", "Pick a place from the list, or click anywhere on the map.",
@@ -433,12 +435,14 @@ inline std::vector<Row> rows() {
                            openList(View::Places);
                        },
                        {}, {}});
+        // Not over one that isn't saved yet, or a recording.
+        if (!g_state.recording && g_state.pending == Pending::None) out.push_back(plan);
         const bool driving = autodrive::active();
         out.push_back({"goto", driving ? "Stop driving" : "Drive there",
                        "Your car drives itself to the last place you picked, and gets away while you're wanted.",
                        driving  ? fmt("%.1f km left", autodrive::remaining() / 1000.0)
                        : m.hasTarget ? m.target.name
-                                : "",
+                                : "No place picked",
                        driveThere, {}, {}, driving});
         out.push_back({"drive", "Driving style",
                        m.driving == 0   ? "Keeps to its lane and stops at red lights."
@@ -446,18 +450,18 @@ inline std::vector<Row> rows() {
                                         : "Flat out, through anything that isn't a wall.",
                        autodrive::kStyles[m.driving].name, [] { m.driving = wrap(m.driving + 1, autodrive::kStyleCount); },
                        [](int d) { m.driving = wrap(m.driving + d, autodrive::kStyleCount); }, {}});
-        out.push_back({"start", "Save start point", "The next scene you save starts from exactly where you stand.", "", [] { ask("start_point"); }, {}, {}});
+        out.push_back({"start", "Set camera route start", "The camera route you save next starts from where you stand.", "", [] { ask("start_point"); }, {}, {}});
     } else {
         const int vehicles = static_cast<int>(hudlink::g_vehicles.size()), weapons = static_cast<int>(hudlink::g_weapons.size());
         if (vehicles > 0) {
             m.vehicle = wrap(m.vehicle, vehicles);
-            out.push_back({"vehicle", "Spawn vehicle", "Puts it in front of you. " + std::string(g_mouse.on ? "Click its name for all " : "Space shows all ") + count(hudlink::g_vehicles.size()) + ".",
+            out.push_back({"vehicle", "Spawn a vehicle", "Puts it in front of you. " + std::string(g_mouse.on ? "Click its name for all " : "Space shows all ") + count(hudlink::g_vehicles.size()) + ".",
                            hudlink::g_vehicles[static_cast<size_t>(m.vehicle)].name, [] { spawnIt(m.vehicle); },
                            [vehicles](int d) { m.vehicle = wrap(m.vehicle + d, vehicles); }, [] { openList(View::Vehicles); }});
         }
         if (weapons > 0) {
             m.weapon = wrap(m.weapon, weapons);
-            out.push_back({"weapon", "Give weapon", "Puts it in your hands. " + std::string(g_mouse.on ? "Click its name for all " : "Space shows all ") + count(hudlink::g_weapons.size()) + ".",
+            out.push_back({"weapon", "Get a weapon", "Puts it in your hands. " + std::string(g_mouse.on ? "Click its name for all " : "Space shows all ") + count(hudlink::g_weapons.size()) + ".",
                            hudlink::g_weapons[static_cast<size_t>(m.weapon)].name, [] { giveIt(m.weapon); },
                            [weapons](int d) { m.weapon = wrap(m.weapon + d, weapons); }, [] { openList(View::Weapons); }});
         }
@@ -795,7 +799,7 @@ inline void drawMenu() {
     draw::text("VI", x + 47, 75, 25, kTeal, Weight::Bold);
     draw::text("ceBench", x + 47 + draw::width("VI", 25, Weight::Bold), 75, 25, kWhite);
     float at = x, lineX = 0, lineW = 0;
-    static const char* const kTabs[] = {"Record", "Travel", "Setup"};
+    static const char* const kTabs[] = {"Create", "Travel", "Setup"};
     for (int i = 0; i < 3; ++i) {
         const bool on = i == m.tab;
         const float w = draw::width(kTabs[i], 27, on ? Weight::Bold : Weight::Medium);
@@ -817,7 +821,8 @@ inline void drawMenu() {
     draw::g_alpha = whole * in;
     drawMenuRows(all, x + 14 * (1 - in), 190);
     draw::g_alpha = whole;
-    // For lining up a shot or writing a spot down.
+    // For lining up a shot or writing a spot down. A camera route's timeline goes there.
+    if (isRoute(g_state.pending)) return;
     if (const Entity player = PLAYER::PLAYER_PED_ID(); player.valid()) {
         const Vector3 at = ENTITY::GET_ENTITY_COORDS(player, FALSE);
         draw::text("You're at " + fmt("%.1f", at.x) + ", " + fmt("%.1f", at.y) + ", " + fmt("%.1f", at.z) + ", heading " +
@@ -1021,7 +1026,7 @@ inline void drawList() {
     if (!places) hot(620, 0, draw::g_wide - 620, draw::kHigh, [] { leaveList(); });
     hot(x - 14, 48, 300, 60, [] { leaveList(); });
     closeButton(x + 460, 58, [] { close(); });
-    draw::text(places ? m.forPlan ? "Add a place" : "Go to a place" : m.view == View::Vehicles ? m.forPlan ? "Choose a vehicle" : "Spawn vehicle" : "Give weapon", x + 34, 78, 27, kWhite, Weight::Bold);
+    draw::text(places ? m.forPlan ? "Add a place" : "Go to a place" : m.view == View::Vehicles ? m.forPlan ? "Choose a vehicle" : "Spawn a vehicle" : "Get a weapon", x + 34, 78, 27, kWhite, Weight::Bold);
     draw::picture("field", x, 122, 500, 54);
     draw::picture("icon-search", x + 18, 138, 22, 22);
     const std::string hint = "Type to search " + count(listSize()) + (places ? " places" : m.view == View::Vehicles ? " vehicles" : " weapons");
@@ -1161,8 +1166,8 @@ inline void drawTimeline() {
         at = draw::key(g_state.add, "Add stop", at, keys);
         if (g_state.stops > 0) at = draw::key(g_state.undo, "Undo", at, keys);
         if (total > 0) {
-            at = draw::key(g_state.longer, "Slower leg", at, keys);
-            at = draw::key(g_state.shorter, "Faster leg", at, keys);
+            at = draw::key(g_state.longer, "More time", at, keys);
+            at = draw::key(g_state.shorter, "Less time", at, keys);
         }
     }
     if (m.view == View::Closed) draw::key(g_state.menuLabel, "Preview or save", at, keys);
@@ -1222,7 +1227,7 @@ inline void tick() {
         g_pressed.clear();
         return;
     }
-    // The Record tab's rows change with what's going on. Start at the top of
+    // The Create tab's rows change with what's going on. Start at the top of
     // the new ones, or an Enter meant for the old row could land on Discard.
     static int before = 0;
     const int doing = static_cast<int>(g_state.pending) * 2 + (g_state.recording ? 1 : 0);

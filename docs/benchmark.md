@@ -89,7 +89,7 @@ point to move it, or click the line to add one in between. The line follows the 
   places along it once to measure the ground.
 
 **Try it now** plays it in the game without saving anything. The same map is in the game, too: press
-<kbd>&#92;</kbd>, then **Record**, **Plan a route**.
+<kbd>&#92;</kbd>, then **Plan a route** under **Create** or **Travel**.
 
 ### Record yourself
 
@@ -168,11 +168,12 @@ What you do with the trainer *before* you start recording isn't part of the scen
 With ViceBenchNatives in place, <kbd>&#92;</kbd> opens VIceBench's menu over the game. The key can be
 changed under **App settings → Keys**.
 
-- **Record:** plan a route on the map, or make a walkthrough, a drive, a camera route or an orbit. Each can
+- **Create:** plan a route on the map, or make a walkthrough, a drive, a camera route or an orbit. Each can
   be previewed, saved or thrown away.
 - **Travel:** search the mapped places or point at the map. **Teleport** puts you on the ground there, car
   included. **Drive there** has the game's own driver take you: calm, fast, or getaway. Any driving key
-  gives you the wheel back.
+  gives you the wheel back. **Plan a route** is here too, and **Set camera route start** marks where the
+  camera route you save next starts.
 - **Setup:** vehicle, weapon, weather, wanted level and invincibility. A change counts at once, and goes
   onto the scenes you save.
 

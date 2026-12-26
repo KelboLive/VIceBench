@@ -16,7 +16,7 @@ constexpr Choice kDriveSpeeds[] = {{"50 km/h", 13.9f}, {"80 km/h", 22.2f}, {"120
 constexpr Choice kWalkSpeeds[] = {{"Walk", 1.5f}, {"Run", 3.5f}, {"Sprint", 6.0f}};
 constexpr Choice kFlySpeeds[] = {{"Slow", 8.0f}, {"Normal", 15.0f}, {"Fast", 30.0f}};
 constexpr Choice kHeights[] = {{"8 m", 8}, {"20 m", 20}, {"40 m", 40}, {"100 m", 100}, {"250 m", 250}};
-constexpr Choice kTilts[] = {{"Level", 0}, {"A little", -15}, {"Down", -35}, {"Steeply", -60}};
+constexpr Choice kTilts[] = {{"Level", 0}, {"A little down", -15}, {"Down", -35}, {"Steeply down", -60}};
 struct LookKind {
     const char *name, *id, *about;
 };
@@ -349,7 +349,7 @@ inline std::vector<Row> planRows() {
                        {}});
         out.push_back(chooses("speed", "Speed", "As fast as it goes when the road is clear.", kDriveSpeeds, p.driveSpeed));
     } else if (kindNow() == route::Kind::Walk) {
-        out.push_back(chooses("speed", "Pace", "How fast you go.", kWalkSpeeds, p.walkSpeed));
+        out.push_back(chooses("speed", "Speed", "How fast you go.", kWalkSpeeds, p.walkSpeed));
     } else {
         out.push_back(chooses("height", "Height", "Above the ground. It climbs over anything in the way.", kHeights, p.height));
         const auto step = [&p](int d) {
@@ -649,7 +649,7 @@ inline void drawPlan() {
     } else {
         at = keyFor("Enter", "Add where you stand", at, y, {});
         at = keyFor("Q", "", at, y, {}) - 18;
-        keyFor("E", "Kind", at, y, {});
+        keyFor("E", "Drive, walk, fly", at, y, {});
     }
     y += 42;
     at = keyFor("P", "Add a place", x, y, [] { planKey('P'); });
