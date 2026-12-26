@@ -737,6 +737,11 @@ export function Planner(props: {
             Trying it needs the VIceBench plugin. <PluginLink plugin="plugin-natives">Install it</PluginLink>
           </p>
         )}
+        {props.hasVicehook && !props.attached && (
+          <p className="meta-fine mt-8" role="status">
+            Start the game to try it. You can save it without.
+          </p>
+        )}
       </section>
 
       <div

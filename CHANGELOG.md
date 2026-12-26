@@ -49,6 +49,8 @@ The layers release. Darner is built in, VODKA Continued takes over from VODKA, a
   The folder of those copies no longer stays in your settings after the game closes.
 - No more stripes in the dark background behind the in-game menu.
 - The overlay graph compares runs from each one's own start, and the frame graph's times are right at any sampling rate.
+- **Buttons that can't be used yet look like it.** They looked ready and did nothing. **Try it now** says that it needs the
+  game running.
 - **Look for new runs** in History reads the folder again.
 - Picking a layer VIceBench hasn't found yet searches for it at once, instead of after up to two minutes, and goes with
   the Darner beside the game instead of one left in Downloads.

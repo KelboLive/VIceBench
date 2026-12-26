@@ -122,7 +122,11 @@ export function SceneArrived({
           </div>
         </div>
         <div className="share-actions">
-          {note !== null && <span className="share-note">{note}</span>}
+          {note !== null ? (
+            <span className="share-note">{note}</span>
+          ) : (
+            scene.can_try && !attached && <span className="share-note">Start the game to try it first.</span>
+          )}
           {(!scene.already || left === 1) && (
             <button type="button" className="btn ghost" onClick={onClose}>
               {scene.already ? 'Close' : left > 1 ? 'Skip' : 'Not now'}

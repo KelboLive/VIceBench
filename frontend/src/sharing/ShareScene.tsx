@@ -90,6 +90,7 @@ export function ShareScene({ name, onClose }: { name: string; onClose: () => voi
             >
               {playing ? 'In the game now' : 'Fly it once'}
             </button>
+            {!attached && <p>Start the game to fly it.</p>}
           </div>
         )}
         {scene.has_settings && (
