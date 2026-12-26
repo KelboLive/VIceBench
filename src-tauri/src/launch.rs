@@ -89,10 +89,13 @@ pub fn launch_command(
 }
 
 /// The arguments for a layer that's told where the game is: the ones it was last
-/// started with by hand, while that game is still there, or else the layer's own
-/// with `game` filled in. `None` for any other layer, and without a game.
+/// started with by hand, while that game is still there. Otherwise none when the
+/// game is in the layer's own folder, where it looks by itself, or else the
+/// layer's own with `game` filled in. `None` for any other layer, and without a
+/// game.
 pub fn start_args(
     runner: LayerId,
+    root: Option<&Path>,
     last: Option<&[String]>,
     game: Option<&Path>,
 ) -> Option<Vec<String>> {
@@ -103,6 +106,9 @@ pub fn start_args(
         && game_in(runner, last).is_some_and(|game| game.is_file())
     {
         return Some(last.to_vec());
+    }
+    if root.is_some_and(|root| root.join(contracts::TITLE_EXE).is_file()) {
+        return Some(Vec::new());
     }
     let game = game?.to_str()?;
     let own = runner.descriptor().launch.launcher_args;
@@ -130,13 +136,16 @@ pub fn game_in(runner: LayerId, args: &[String]) -> Option<&Path> {
 }
 
 /// What to remember of how a layer was started: its arguments, with the game's
-/// path in full, so they work from any folder. `None` unless they start a game
-/// that's there.
+/// path in full, so they work from any folder. No arguments is a double-click.
+/// `None` when they don't start a game that's there.
 pub fn worth_remembering(
     runner: LayerId,
     mut args: Vec<String>,
     cwd: Option<&Path>,
 ) -> Option<Vec<String>> {
+    if args.is_empty() && runner.is_told_the_game() {
+        return Some(args);
+    }
     let game = game_in(runner, &args)?;
     let game = match cwd {
         Some(cwd) if game.is_relative() => cwd.join(game),
@@ -481,8 +490,9 @@ mod tests {
         assert!(dir.exists());
     }
 
-    /// Darner is started the way it was last started by hand; without that, the
-    /// way its README says, with the game VIceBench found.
+    /// Darner is started the way it was last started by hand; without that, by
+    /// itself beside the game, or else with the game VIceBench found. Which
+    /// console it is stays its own choice unless it was started with one.
     #[test]
     fn darner_is_started_the_way_it_was_by_hand() {
         let dir = tempfile::tempdir().unwrap();
@@ -503,11 +513,14 @@ mod tests {
             words(&["run", path, "--execute", "--console", "series-x"])
         );
         assert_eq!(
-            start_args(darner, Some(&by_hand), None),
+            start_args(darner, None, Some(&by_hand), None),
             Some(by_hand.clone())
         );
-        let own = words(&["run", path, "--execute", "--console", "series-s"]);
-        assert_eq!(start_args(darner, None, Some(&game)), Some(own.clone()));
+        let own = words(&["run", path, "--execute"]);
+        assert_eq!(
+            start_args(darner, None, None, Some(&game)),
+            Some(own.clone())
+        );
         // Its other commands start no game.
         assert_eq!(
             worth_remembering(darner, words(&["get-dlss"]), Some(dir.path())),
@@ -516,10 +529,21 @@ mod tests {
         // The game was moved.
         let gone = words(&["run", "/nowhere/game.exe", "--execute"]);
         assert_eq!(
-            start_args(darner, Some(&gone), Some(&game)),
+            start_args(darner, None, Some(&gone), Some(&game)),
             Some(own.clone())
         );
-        assert_eq!(start_args(darner, Some(&gone), None), None);
+        assert_eq!(start_args(darner, None, Some(&gone), None), None);
+        // A double-click, with the game in the same folder and without it.
+        let clicked = worth_remembering(darner, Vec::new(), None).unwrap();
+        let beside = tempfile::tempdir().unwrap();
+        std::fs::write(beside.path().join(contracts::TITLE_EXE), b"").unwrap();
+        for last in [Some(&clicked[..]), None] {
+            assert_eq!(
+                start_args(darner, Some(beside.path()), last, Some(&game)),
+                Some(Vec::new())
+            );
+            assert_eq!(start_args(darner, Some(dir.path()), last, None), None);
+        }
 
         let command = launch_command(darner, dir.path(), None, Some(&own)).unwrap();
         assert_eq!(command.program, dir.path().join("darner.exe"));
@@ -527,7 +551,7 @@ mod tests {
         let unknown = launch_command(darner, dir.path(), None, None).unwrap_err();
         assert!(unknown.to_string().contains("Start Darner yourself once"));
         // No other layer is told.
-        assert_eq!(start_args(LayerId::VODKA, None, Some(&game)), None);
+        assert_eq!(start_args(LayerId::VODKA, None, None, Some(&game)), None);
     }
 
     /// VODKA Continued's launcher, and an older one while it's all there is.

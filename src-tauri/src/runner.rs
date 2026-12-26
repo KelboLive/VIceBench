@@ -113,9 +113,12 @@ pub(crate) mod contracts {
     /// Stands for the game's own program in a layer's arguments, for a layer
     /// that has to be told where it is with every start.
     pub const GAME_ARG: &str = "{game}";
-    /// How Darner's README starts it.
-    pub const DARNER_LAUNCH_ARGS: &[&str] =
-        &["run", GAME_ARG, "--execute", "--console", "series-s"];
+    /// How Darner starts a game that isn't in its own folder. Which console it is
+    /// stays the choice in its own settings.
+    pub const DARNER_LAUNCH_ARGS: &[&str] = &["run", GAME_ARG, "--execute"];
+    pub const DARNER_DATA: &str = "%LOCALAPPDATA%\\darner\\data";
+    /// The folder Darner puts a second `darner.exe` in, which runs the game.
+    pub const DARNER_NATIVE_DIR: &str = "native";
     /// VODKA's launcher takes `--play` to start the game with its saved config.
     pub const VODKA_LAUNCH_ARG: &str = "--play";
     /// Both larp layers launch through their `bin\launch.ps1` PowerShell script.
@@ -356,9 +359,11 @@ pub enum SettingsLayout {
     LauncherConfigJson,
     TitleIdScan,
     BundledOrLocalAppdata,
-    /// The file its [`LayerDescriptor::mods_switch`] is in, wherever the layer is
-    /// installed.
-    ModsSwitchFile,
+    /// Darner's, in its own folder under `%LOCALAPPDATA%` wherever it's
+    /// installed. It says itself which settings there are: see
+    /// [`crate::described_settings`].
+    #[serde(skip)]
+    DescribesItself,
     /// A layer whose install shape ViceBench doesn't know: `settings.ini` is
     /// resolved to the install root (`<root>\settings.ini`), so saving creates
     /// it there. The default for a runtime-registered layer (see
@@ -601,19 +606,17 @@ const DARNER: LayerDescriptor = LayerDescriptor {
         launcher_args: contracts::DARNER_LAUNCH_ARGS,
         data_root: false,
     },
-    // It has no list of settings VIceBench can read, so its file is edited as text.
+    // Its own settings file is the list.
     registry_repo: "",
     registry_ref: "",
     registry_host: None,
     settings_source: "",
     snapshot_key: "darner",
-    settings_layout: SettingsLayout::ModsSwitchFile,
+    settings_layout: SettingsLayout::DescribesItself,
     output_size_is_file_setting: true,
     mods_folder: Some("%LOCALAPPDATA%\\darner\\mods"),
-    mods_switch: Some((
-        "%LOCALAPPDATA%\\darner\\darner-settings.txt",
-        "DARNER_MODS=1",
-    )),
+    // It loads mods without being told to.
+    mods_switch: None,
 };
 
 /// Every registered layer, in [`LayerId::ALL`] order. The single table
@@ -715,6 +718,11 @@ impl LayerId {
     pub fn is_told_the_game(self) -> bool {
         let args = self.descriptor().launch.launcher_args;
         args.contains(&contracts::GAME_ARG)
+    }
+
+    /// Whether its settings file is also the list of its settings.
+    pub fn describes_its_settings(self) -> bool {
+        self.descriptor().settings_layout == SettingsLayout::DescribesItself
     }
 
     /// Whether VIceBench is made for this layer, and not only told about it by a
@@ -827,29 +835,7 @@ impl LayerId {
                 // settings.ini; failing that the smallest 8-hex one; with
                 // none yet, the placeholder id, so saving creates the file.
                 let data = root.join(contracts::DATA_DIR);
-                let mut title_dirs: Vec<PathBuf> = std::fs::read_dir(&data)
-                    .map(|entries| {
-                        entries
-                            .flatten()
-                            .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
-                            .map(|e| e.path())
-                            .filter(|p| {
-                                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                                    n.len() == contracts::TITLE_ID_HEX_LEN
-                                        && n.bytes().all(|b| b.is_ascii_hexdigit())
-                                })
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                title_dirs.sort();
-                let title_dir = title_dirs
-                    .iter()
-                    .find(|p| p.join(contracts::SETTINGS_INI).is_file())
-                    .cloned()
-                    .or_else(|| title_dirs.first().cloned())
-                    .unwrap_or_else(|| data.join(contracts::PLACEHOLDER_TITLE_ID));
-                Some(title_dir.join(contracts::SETTINGS_INI))
+                Some(settings_by_title(&data, contracts::PLACEHOLDER_TITLE_ID))
             }
             SettingsLayout::BundledOrLocalAppdata => {
                 let bundled = root
@@ -870,7 +856,10 @@ impl LayerId {
                 }
                 Some(bundled)
             }
-            SettingsLayout::ModsSwitchFile => filled_in(self.descriptor().mods_switch?.0),
+            SettingsLayout::DescribesItself => Some(settings_by_title(
+                &filled_in(contracts::DARNER_DATA)?,
+                config_snapshot::SETTINGS_SUBDIR,
+            )),
             SettingsLayout::Generic => {
                 // A runtime-registered layer whose install shape ViceBench
                 // doesn't know (see `crate::runtime_registry`): resolve
@@ -881,6 +870,51 @@ impl LayerId {
             }
         }
     }
+}
+
+/// `data\<title-id>\settings.ini`: the one that's there, or else the one that
+/// would be, in the title's folder or in `otherwise`.
+fn settings_by_title(data: &Path, otherwise: &str) -> PathBuf {
+    let mut title_dirs: Vec<PathBuf> = std::fs::read_dir(data)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                        n.len() == contracts::TITLE_ID_HEX_LEN
+                            && n.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    title_dirs.sort();
+    let title_dir = title_dirs
+        .iter()
+        .find(|p| p.join(contracts::SETTINGS_INI).is_file())
+        .cloned()
+        .or_else(|| title_dirs.first().cloned())
+        .unwrap_or_else(|| data.join(otherwise));
+    title_dir.join(contracts::SETTINGS_INI)
+}
+
+/// The Darner a person starts, for the second one it runs the game in
+/// (`native\darner.exe`). Any other program is itself.
+pub(crate) fn darners_own(exe: &Path) -> PathBuf {
+    let own = || {
+        let name = exe.file_name()?;
+        let dir = exe.parent()?;
+        let own = dir.parent()?.join(name);
+        (name.eq_ignore_ascii_case(contracts::DARNER_EXE)
+            && dir
+                .file_name()?
+                .eq_ignore_ascii_case(contracts::DARNER_NATIVE_DIR)
+            && own.is_file())
+        .then_some(own)
+    };
+    own().unwrap_or_else(|| exe.to_path_buf())
 }
 
 /// The config of VODKA's launcher under `%APPDATA%`, if it's there.
@@ -1388,7 +1422,7 @@ mod tests {
         assert!(!LayerId::VODKA.has_root_marker(root.path()));
         assert_eq!(
             LayerId::DARNER.resolve_settings_ini(root.path()),
-            Some(home.path().join("darner").join("darner-settings.txt"))
+            Some(home.path().join("darner/data/7952987A/settings.ini"))
         );
         assert!(LayerId::DARNER.is_told_the_game());
         assert!(!LayerId::VODKA.is_told_the_game());

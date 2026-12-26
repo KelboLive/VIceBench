@@ -10,7 +10,8 @@ every release is tagged `vX.Y.Z` and published on
 ### Added
 
 - **Darner is built in.** VIceBench finds it by itself, checks its folder, and starts it for a run. Start the
-  game with it once while VIceBench is open: it remembers how, console and all. Its settings file opens in Game settings.
+  game with it once while VIceBench is open: it remembers how. Game settings has menus for the
+  settings Darner describes in its own file.
 - **VODKA Continued takes over from VODKA**, which was shut down. Its new program and launcher are recognised, and its
   settings list comes from the new project. A folder with the last VODKA in it still works, and your scenes and past
   runs carry on.

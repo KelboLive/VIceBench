@@ -295,8 +295,14 @@ pub(crate) fn read_settings_raw_inner(app: &SharedApp) -> Result<String, String>
                 "No settings.ini found — point VIceBench at the layer folder first.".to_string(),
             );
         };
-        if guard.config.active_runner().is_none() {
+        let Some(layer) = guard.config.active_runner() else {
             return Err("Pick a layer in App settings first.".to_string());
+        };
+        if layer.describes_its_settings() && !path.is_file() {
+            return Err(format!(
+                "{0} hasn't made its settings file yet. Start the game with {0} once, then come back here.",
+                layer.display_name()
+            ));
         }
         path
     };

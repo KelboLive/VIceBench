@@ -65,6 +65,7 @@ import { SettingsLink } from '../components/SettingsLink';
 import { GROUPS, groupOf, rowsOf } from './gamesettings/meta';
 import { SettingRowCard } from './gamesettings/setting-row';
 import { GroupCard } from './gamesettings/group-card';
+import { describesItself } from '../lib/runners';
 import { RegistryUpdateCard } from './gamesettings/registry-update';
 import { LaunchOnlyCard } from './gamesettings/launch-only-card';
 import { IniPreviewCard } from './gamesettings/ini-preview-card';
@@ -458,16 +459,24 @@ export function GameSettings() {
       )}
 
       {/* ── Runtime registry update (check → review → apply) ──────────── */}
-      <RegistryUpdateCard
-        status={regStatus}
-        check={regCheck}
-        busy={regBusy}
-        onCheck={onCheck}
-        onApply={onApply}
-        onDiscard={onDiscard}
-        activeRunner={runnerAuto}
-        freshness={freshness}
-      />
+      {describesItself(runnerAuto) ? (
+        hasRegistry && (
+          <p className="desc">
+            These come from {layerName}&apos;s own settings file. Its menu in the game, on F1, has more.
+          </p>
+        )
+      ) : (
+        <RegistryUpdateCard
+          status={regStatus}
+          check={regCheck}
+          busy={regBusy}
+          onCheck={onCheck}
+          onApply={onApply}
+          onDiscard={onDiscard}
+          activeRunner={runnerAuto}
+          freshness={freshness}
+        />
+      )}
 
       {/* ── Save/reset subbar ───────────────────────────────────────────
           Only rendered once a setting is staged (`dirty`), so the bar shows

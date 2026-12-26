@@ -539,7 +539,8 @@ impl AppConfig {
         }
         let last = self.started_with.get(runner.descriptor().id);
         let game = crate::game_scan::find_title(self, runner).map(|hit| hit.exe_path);
-        crate::launch::start_args(runner, last.map(Vec::as_slice), game.as_deref())
+        let root = self.root_for(runner);
+        crate::launch::start_args(runner, root, last.map(Vec::as_slice), game.as_deref())
     }
 
     /// Points a layer's install folder at `root`. Used when auto-detection

@@ -220,7 +220,7 @@ export function PathsCard(props: {
       />
       <PathRow
         label="Darner folder"
-        about="Where darner.exe lives. Start the game with it once: VIceBench remembers how, and starts it the same way for a run."
+        about="Where darner.exe lives: the game’s own folder works best. If you start Darner in a special way, do it once with VIceBench open, and it starts it the same way for a run."
         value={draft.layer_roots.darner ?? ''}
         placeholder="not set"
         rowId={layerRow('darner')}

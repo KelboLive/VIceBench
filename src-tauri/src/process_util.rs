@@ -182,18 +182,31 @@ pub(crate) fn is_exe(name: &str, wanted: &str) -> bool {
 }
 
 /// What a running program was started with, without its own name, and the folder
-/// it was started in.
+/// it was started in. For Darner's game that's the Darner that started it: it runs
+/// the game in a second one, with arguments of its own.
 pub fn started_with(pid: u32) -> Option<(Vec<String>, Option<std::path::PathBuf>)> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
-    let pid = Pid::from_u32(pid);
+    let mut pid = Pid::from_u32(pid);
     let mut sys = System::new();
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&[pid]),
-        true,
-        ProcessRefreshKind::nothing()
-            .with_cmd(UpdateKind::Always)
-            .with_cwd(UpdateKind::Always),
-    );
+    let mut look = |pid: Pid| {
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            false,
+            ProcessRefreshKind::nothing()
+                .with_exe(UpdateKind::Always)
+                .with_cmd(UpdateKind::Always)
+                .with_cwd(UpdateKind::Always),
+        );
+        let process = sys.process(pid)?;
+        let second = process
+            .exe()
+            .is_some_and(|exe| crate::runner::darners_own(exe) != exe);
+        Some((second, process.parent()))
+    };
+    if let (true, parent) = look(pid)? {
+        pid = parent?;
+        look(pid)?;
+    }
     let process = sys.process(pid)?;
     let args = process
         .cmd()

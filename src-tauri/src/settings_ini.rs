@@ -38,7 +38,7 @@ use std::{
 use anyhow::{Context, Result};
 
 use crate::{
-    lmb_toml,
+    described_settings, lmb_toml,
     registry_update::{self, ParsedRegistry, SettingRecord},
     run_record::{EffectiveSettings, NO_DEFAULT_TEXT, RegistryKind, RegistrySource},
     runner::LayerId,
@@ -141,6 +141,13 @@ pub fn invalidate_ini_settings_cache() {
 /// rebuilt only the first time a layer is asked for, or again after
 /// [`invalidate_ini_settings_cache`].
 fn active_registry(runner: LayerId) -> Arc<ParsedRegistry> {
+    if runner.describes_its_settings() {
+        // Kept there for as long as the file stays the same.
+        let file = runner
+            .resolve_settings_ini(Path::new(""))
+            .unwrap_or_default();
+        return described_settings::registry(&file);
+    }
     let id = runner.descriptor().id;
     if let Some(cached) = REGISTRY_CACHE
         .read()
@@ -396,6 +403,14 @@ pub fn save(runner: LayerId, path: &Path, values: &Values) -> Result<()> {
         changes.extend(values.iter().map(|(k, v)| (k.clone(), Some(v.clone()))));
         return write_raw(path, &lmb_toml::change(&existing, &changes));
     }
+    if runner.describes_its_settings() {
+        let mut changes: BTreeMap<String, Option<String>> = load(runner, path)?
+            .into_keys()
+            .map(|key| (key, None))
+            .collect();
+        changes.extend(values.iter().map(|(k, v)| (k.clone(), Some(v.clone()))));
+        return write_raw(path, &described_settings::change(&existing, &changes));
+    }
     let managed_keys: std::collections::HashSet<String> =
         settings.iter().map(|s| s.key.clone()).collect();
     let renamed_away: std::collections::HashSet<String> = active_registry(runner)
@@ -543,6 +558,13 @@ pub fn apply_creator(runner: LayerId, path: &Path, values: &Values) -> Result<()
             .map(|(k, v)| (k.clone(), (v != NO_DEFAULT_TEXT).then(|| v.clone())))
             .collect();
         return write_raw(path, &lmb_toml::change(&existing, &changes));
+    }
+    if runner.describes_its_settings() {
+        let changes = values
+            .iter()
+            .map(|(k, v)| (k.clone(), (v != NO_DEFAULT_TEXT).then(|| v.clone())))
+            .collect();
+        return write_raw(path, &described_settings::change(&existing, &changes));
     }
     let renamed_away: std::collections::HashSet<String> = active_registry(runner)
         .renamed_keys
@@ -711,6 +733,7 @@ fn resolve_effective_values(
     let mut values: BTreeMap<String, String> = BTreeMap::new();
     let settings: Vec<SettingRecord> = match ovr {
         Some(ovr) => ovr.settings.clone(),
+        None if runner.describes_its_settings() => active_registry(runner).settings.clone(),
         None => registry_update::vendored_registry(runner)
             .map(|r| r.settings)
             .unwrap_or_default(),
@@ -1627,5 +1650,62 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("hdr=on"));
         assert!(text.contains("unknown=7"));
+    }
+
+    /// Darner's file is its list of settings, so nothing that's saved may take a
+    /// setting's line, or what's said about it, out.
+    #[test]
+    fn darners_settings_come_from_its_own_file() {
+        let home = tempfile::tempdir().unwrap();
+        crate::runner::set_localappdata_for_test(home.path());
+        let darner = LayerId::DARNER;
+        let path = darner.resolve_settings_ini(Path::new("")).unwrap();
+        // It hasn't been started yet.
+        assert!(ini_settings(darner).is_empty());
+
+        let file = "\
+[picture]
+
+; Upscaler. What upscales it.
+; Values: default, off, dlss. Takes effect at once.
+upscaler = dlss
+
+; Motion blur. Blurs what moves.
+; Values: default, off, on. Takes effect at once.
+motion_blur = default
+ray_tracing = off
+pc_controls = truekeys
+";
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, file).unwrap();
+        let values = load(darner, &path).unwrap();
+        assert_eq!(
+            values,
+            Values::from([
+                ("upscaler".into(), "dlss".into()),
+                ("ray_tracing".into(), "off".into())
+            ])
+        );
+
+        let wanted = Values::from([("motion_blur".into(), "off".into())]);
+        save(darner, &path, &wanted).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            saved,
+            file.replace("upscaler = dlss", "upscaler = default")
+                .replace("motion_blur = default", "motion_blur = off")
+                .replace("ray_tracing = off", "ray_tracing = default")
+        );
+        assert_eq!(load(darner, &path).unwrap(), wanted);
+
+        let creators = Values::from([
+            ("upscaler".into(), "off".into()),
+            ("motion_blur".into(), NO_DEFAULT_TEXT.into()),
+        ]);
+        apply_creator(darner, &path, &creators).unwrap();
+        let picture = capture_effective(darner, Some(&path), None).unwrap().values;
+        assert_eq!(picture["upscaler"], "off");
+        assert_eq!(picture["motion_blur"], "default");
+        assert!(!picture.contains_key("pc_controls"));
     }
 }
