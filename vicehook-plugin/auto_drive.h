@@ -216,11 +216,11 @@ inline void lookAhead() {
     if (g.route.empty() || !g.onRoad) return;
     const size_t n = g.route.size();
     Vector3 way = g.way;
-    float far = 0.0f;
+    float soFar = 0.0f;
     for (size_t ahead = 1; ahead < n && (g.loop || g.leg + ahead < n); ++ahead) {
         const Vector3 &from = g.route[(g.leg + ahead - 1) % n], &to = g.route[(g.leg + ahead) % n];
         const float length = flat(from, to);
-        if (length < 1.0f || (far += length) > kReach) return;
+        if (length < 1.0f || (soFar += length) > kReach) return;
         const Vector3 leg{(to.x - from.x) / length, (to.y - from.y) / length, 0.0f};
         Vector3 node{};
         if (leg.x * way.x + leg.y * way.y < kStraight || !laneNear(to, g.dest.z, leg, &node)) return;
