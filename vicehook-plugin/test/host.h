@@ -40,6 +40,7 @@ struct Draw {
 struct World {
     ULONGLONG now = 1000;
     Body player, car;
+    std::vector<Body> others;       // the traffic
     bool inCar = false;
     Drive drive, walk;
     bool noPath = false;            // the game's path-finding won't go

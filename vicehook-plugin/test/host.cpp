@@ -62,6 +62,10 @@ void physics(float dt) {
         if (solid && b->at.z >= rest - 0.6f) b->at.z = std::max(rest, b->at.z - 20 * dt);
         else b->at.z -= 20 * dt;  // nothing under them: falling
     }
+    for (Body& other : g.others) {
+        other.at.x -= std::sin(other.heading) * other.speed * dt;
+        other.at.y += std::cos(other.heading) * other.speed * dt;
+    }
     if (g.walk.on && !g.inCar && !g.noPath) {
         const float dx = g.walk.to.x - g.player.at.x, dy = g.walk.to.y - g.player.at.y, d = std::hypot(dx, dy);
         if (d > 0.1f) {
@@ -109,6 +113,8 @@ Vector3 v(size_t i) {
 float* ptr(size_t i) { return reinterpret_cast<float*>(g_cells[i]); }
 Body* body(size_t i) {
     const Entity id = e(i);
+    for (Body& other : g.others)
+        if (id == other.id) return &other;
     return id == g.player.id ? &g.player : id == g.car.id ? &g.car : nullptr;
 }
 void ret(uint64_t value) { g_result[0] = value; }
@@ -189,6 +195,17 @@ void callNative() {
     if (it != natives().end()) return it->second();
     const std::string& name = g_names[g_id];
     if (name == "PLAYER_PED_ID") ret(g.player.id);
+    else if (name == "GET_PED_NEARBY_VEHICLES") {
+        // A list of the game's own: how many at 16 bytes, the entities from 40.
+        static std::vector<uint64_t> list;
+        list.assign(5 + 2 * (g.others.size() + 1), 0);
+        list[2] = g.others.size() + 1;
+        for (size_t i = 0; i <= g.others.size(); ++i) {
+            const Entity& id = i < g.others.size() ? g.others[i].id : g.car.id;
+            list[5 + i * 2] = id.a, list[6 + i * 2] = id.b;
+        }
+        *reinterpret_cast<uint64_t*>(g_cells[2]) = reinterpret_cast<uint64_t>(list.data());
+    } else if (name == "IS_ENTITY_A_VEHICLE") ret(uint64_t(body(0) && body(0)->vehicle));
     else if (name == "GET_PLAYER_INDEX") ret(uint64_t(0));
     else if (name == "GET_ENTITY_COORDS") ret(body(0) ? body(0)->at : Vector3{});
     else if (name == "GET_ENTITY_HEADING") ret(body(0) ? body(0)->heading : 0.0f);
@@ -415,6 +432,7 @@ void scriptRegister(HMODULE, void (*main)()) {
     makecontext(&fiber->context, reinterpret_cast<void (*)()>(entry), 2, unsigned(p >> 32), unsigned(p));
     g_fibers.push_back(std::move(fiber));
 }
+void logLine(const char*) {}
 void scriptUnregister(HMODULE) {}
 void scriptWait(DWORD ms) {
     Fiber* self = g_current;

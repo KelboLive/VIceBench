@@ -31,6 +31,7 @@
 #include "files.h"
 #include "auto_drive.h"
 #include "auto_walk.h"
+#include "curtain.h"
 #include "freecam.h"
 #include "hud.h"
 #include "landing.h"
@@ -63,12 +64,18 @@ HMODULE g_module = nullptr;
 // pass/fail feedback for an action the player just took. GetTickCount64 (not a
 // game native) times the fade-out -- it's wall-clock, not game-paused-aware,
 // but a few seconds' drift while the pause menu is open doesn't matter here.
-constexpr ULONGLONG kToastDurationMs = 3000;
+// Long enough to read while playing.
+constexpr ULONGLONG kToastLeastMs = 3500, kToastMostMs = 9000;
 constexpr size_t kMaxToasts = 4;  // oldest drops off first if they stack up
-std::vector<std::pair<std::string, ULONGLONG>> g_toasts;  // (text, expiresAtMs)
+struct Toast {
+    std::string text;
+    ULONGLONG until, since;
+};
+std::vector<Toast> g_toasts;
 
 void pushToast(const std::string& text) {
-    g_toasts.emplace_back(text, GetTickCount64() + kToastDurationMs);
+    const ULONGLONG now = GetTickCount64();
+    g_toasts.push_back({text, now + std::clamp<ULONGLONG>(2000 + text.size() * 65, kToastLeastMs, kToastMostMs), now});
     if (g_toasts.size() > kMaxToasts) {
         g_toasts.erase(g_toasts.begin());
     }
@@ -81,22 +88,22 @@ void drawToasts() {
     // leaving a gap where an expired line used to be.
     g_toasts.erase(
         std::remove_if(g_toasts.begin(), g_toasts.end(),
-                        [now](const auto& t) { return t.second <= now; }),
+                        [now](const auto& t) { return t.until <= now; }),
         g_toasts.end());
     float y = 72;
     for (const auto& toast : g_toasts) {
         if (draw::ready()) {
             draw::loadFonts();
             // Drops in, and fades at the end.
-            const float left = static_cast<float>(toast.second - now), age = static_cast<float>(kToastDurationMs) - left;
+            const float left = static_cast<float>(toast.until - now), age = static_cast<float>(now - toast.since);
             const float in = std::clamp(age / 160.0f, 0.0f, 1.0f), at = y - 14 * (1 - in) * (1 - in);
             draw::g_alpha = std::min(in, std::clamp(left / 260.0f, 0.0f, 1.0f));
             draw::picture("toast", draw::g_wide / 2 - 320, at - 28, 640, 56);
-            draw::text(draw::fit(toast.first, 580, 18), draw::g_wide / 2, at, 18, draw::kWhite, draw::Weight::Medium, draw::kCentre);
+            draw::text(draw::fit(toast.text, 580, 18), draw::g_wide / 2, at, 18, draw::kWhite, draw::Weight::Medium, draw::kCentre);
             draw::g_alpha = 1.0f;
         } else {
             // The app hasn't put the HUD's pictures here: plain text.
-            drawText(toast.first.c_str(), 0.5f, y / draw::kHigh, 0.022f, 0xFFFFFFFFu, 1);
+            drawText(toast.text.c_str(), 0.5f, y / draw::kHigh, 0.022f, 0xFFFFFFFFu, 1);
         }
         y += 64;
     }
@@ -454,7 +461,9 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         const float reach = std::min(numberIn(json, "reach"), 200.0f);
         autodrive::end("teleported away");
         autowalk::end("teleported away");
+        curtain::measuring(static_cast<int>(numberIn(json, "step")), static_cast<int>(numberIn(json, "steps")));
         const landing::Result there = landing::land(player, Vector3{x, y, 0.0f}, true, nullptr, false);
+        curtain::measured(there.ok);
         if (!there.ok) {
             writeResult(resultPath, false, there.message);
             return;
@@ -482,6 +491,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         }
         std::string why;
         const bool ok = freecam::start(player, from, numberIn(json, "ease", freecam::kEase), why);
+        curtain::lift();
         writeResult(resultPath, ok, ok ? "freecam started" : why);
     } else if (action == "freecam_set") {
         if (!freecam::active()) {
@@ -530,6 +540,7 @@ void uiMain() {
             pushToast("The game didn't take that weather");
         }
         hud::tick();
+        curtain::tick();
         drawToasts();  // over the menu
         fly::tick(hud::m.view != hud::View::Closed);
         freecam::tick();
@@ -557,6 +568,8 @@ void commandMain() {
             hud::jobs.pop_front();
             job();
         }
+        freecam::bringHome();
+        if (!autodrive::report.empty()) pushToast("Drove " + std::exchange(autodrive::report, {}));
         if (landing::watch()) pushToast("The ground there wouldn't hold you, so you're back where you were");
         if (const ULONGLONG now = GetTickCount64(); now >= nextCheck) {
             nextCheck = now + kCommandCheckMs;
@@ -572,14 +585,36 @@ void commandMain() {
 }
 }  // namespace
 
+// ViceHook can run a copy of this plugin while the layer loads the installed one.
+// Two of them would take each other's commands, and the menu would open twice, so
+// only the first in the game does anything.
+#ifdef _WIN32
+static HANDLE g_only = nullptr;
+static bool isFirst() {
+    wchar_t name[64];
+    swprintf(name, 64, L"Local\\ViceBenchNatives-%lu", static_cast<unsigned long>(GetCurrentProcessId()));
+    g_only = CreateMutexW(nullptr, FALSE, name);
+    // Without an answer it's better to run than not to.
+    if (!g_only || GetLastError() != ERROR_ALREADY_EXISTS) return true;
+    CloseHandle(g_only);
+    g_only = nullptr;
+    return false;
+}
+#else
+static bool isFirst() { return true; }
+#endif
+static bool g_runs = false;
+
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_module = module;
         DisableThreadLibraryCalls(module);
+        g_runs = isFirst();
+        if (!g_runs) return TRUE;
         hudlink::g_folder = draw::g_folder = files::folderOf(module) + "vicebench-hud\\";
         scriptRegister(module, uiMain);
         scriptRegister(module, commandMain);
-    } else if (reason == DLL_PROCESS_DETACH) {
+    } else if (reason == DLL_PROCESS_DETACH && g_runs) {
         if (reserved == nullptr) mouse::detach();
         // `reserved` is non-null when the whole process is terminating: DLL
         // unload order isn't guaranteed at that point, so calling back into
@@ -591,13 +626,17 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         // otherwise strand the player ped frozen, invisible and
         // non-collidable with no F10 handler left around to recover it.
         if (reserved == nullptr && freecam::active()) {
-            freecam::stop(PLAYER::PLAYER_PED_ID());
+            freecam::stop(PLAYER::PLAYER_PED_ID(), true);
         }
         // The game's drive and walk tasks outlive this plugin: hand over control.
         if (reserved == nullptr) autodrive::end("plugin unloaded");
         if (reserved == nullptr) autowalk::end("plugin unloaded");
         keyboardHandlerUnregister(hud::onKey);
         scriptUnregister(module);
+#ifdef _WIN32
+        // The next one can start, as when ViceHook reloads its plugins.
+        if (g_only) CloseHandle(g_only);
+#endif
     }
     return TRUE;
 }

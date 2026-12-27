@@ -566,14 +566,14 @@ describe('StoreProvider toasts', () => {
     vi.useRealTimers();
   });
 
-  it('auto-dismisses after 3300 ms plus the 200 ms slide-out', async () => {
+  it('auto-dismisses after 3500 ms plus the 200 ms slide-out', async () => {
     renderProvider();
     await flushBootstrap();
     fireEvent.click(screen.getByText('toast'));
     expect(screen.getByTestId('toast')).toHaveTextContent('Saved.');
     expect(screen.getByTestId('toast')).not.toHaveClass('out');
     act(() => {
-      vi.advanceTimersByTime(3300);
+      vi.advanceTimersByTime(3500);
     });
     expect(screen.getByTestId('toast')).toHaveClass('out');
     act(() => {

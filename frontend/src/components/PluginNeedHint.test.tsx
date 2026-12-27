@@ -42,6 +42,12 @@ describe('PluginNeedHint', () => {
     expect(screen.getByRole('button', { name: 'Keep one set' })).toBeInTheDocument();
   });
 
+  it('asks for a restart when the game runs the ones from before', () => {
+    show('NotLoaded');
+    expect(screen.getByText(/Restart the game to use them/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /install/i })).toBeNull();
+  });
+
   it('has nothing to press while the install waits for the game', () => {
     show('Outdated', true);
     expect(screen.getByText(/finishes by itself/)).toBeInTheDocument();

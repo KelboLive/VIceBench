@@ -145,6 +145,64 @@ TEST(a_route_is_driven_through_without_slowing_down) {
     CHECK(std::hypot(world().car.at.x - 800, world().car.at.y - 400) < 20);
 }
 
+TEST(a_straight_road_is_one_long_drive) {
+    sitInCar();
+    std::string path = "0,0,0";
+    for (int i = 1; i <= 12; ++i) path += " " + std::to_string(i * 150) + ",0,0";
+    command(R"({"action":"drive_route","path":")" + path + R"(","speed":50,"driving_style":786495})");
+    CHECK(world().drive.to.x == 450);  // not the next point, which he'd brake for
+    float closest = 1e9f;
+    for (int i = 0; i < 260 && world().drive.to.x < 1800; ++i) {
+        run(100);
+        closest = std::min(closest, world().drive.to.x - world().car.at.x);
+    }
+    CHECK(closest > 200);
+    CHECK(world().drive.given < 9);  // twelve points
+    run(60000);
+    CHECK(has(command(R"({"action":"get_drive"})"), "\"status\":\"arrived\""));
+}
+
+static host::Body truck(float x, float y, float heading, float speed) {
+    host::Body one;
+    one.id.a = 40 + world().others.size();
+    one.at = {x, y, 0.5f, 0};
+    one.heading = heading;
+    one.speed = speed;
+    one.vehicle = true;
+    return one;
+}
+
+TEST(slows_down_for_a_truck_in_front) {
+    sitInCar();
+    world().others = {truck(0, 160, 0, 6)};
+    command(R"({"action":"drive_route","path":"0,0,0 0,1500,0 0,3000,0","speed":35,"driving_style":786495})");
+    float nearest = 1e9f, fastest = 0;
+    for (int i = 0; i < 300; ++i) {
+        run(100);
+        nearest = std::min(nearest, world().others[0].at.y - world().car.at.y);
+        fastest = std::max(fastest, world().car.speed);
+    }
+    CHECK(fastest > 15);  // while it was far off
+    CHECK(nearest > 4);
+    world().others.clear();
+    run(8000);
+    CHECK(world().car.speed > 34);
+}
+
+TEST(only_what_is_in_the_way_slows_it_down) {
+    sitInCar();
+    constexpr float kAround = 3.14159f;
+    // Parked beside the road, in the next lane, coming the other way far off, on a bridge.
+    world().others = {truck(5, 120, 0, 0), truck(-4, 200, 0, 5), truck(0, 900, kAround, 20), truck(0, 300, 0, 0)};
+    world().others.back().at.z = 9;
+    command(R"({"action":"drive_route","path":"0,0,0 0,1500,0 0,3000,0","speed":20,"driving_style":786495})");
+    run(6000);
+    for (int i = 0; i < 100; ++i) {
+        run(100);
+        CHECK(world().car.speed > 19);
+    }
+}
+
 TEST(a_route_goes_round_until_told_to_stop) {
     sitInCar();
     command(R"({"action":"drive_route","path":"0,0,0 300,0,0 300,300,0 0,300,0","speed":30,"loop":true})");
@@ -179,6 +237,38 @@ TEST(a_wedged_car_is_put_back_on_the_road) {
     CHECK(world().drive.to.x == 800);  // the point after, in case that one can't be reached
     run(6000);
     CHECK(std::fabs(world().car.at.y) < 1);
+}
+
+TEST(a_rider_who_is_thrown_off_gets_back_on) {
+    sitInCar();
+    command(R"({"action":"drive_route","path":"0,0,0 400,0,0 800,0,0","speed":25,"driving_style":786468})");
+    CHECK(world().args["SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE"].back() == 1);
+    run(5000);
+    world().inCar = false;
+    world().car.speed = 0;
+    world().drive.on = false;
+    run(1000);
+    CHECK(!world().inCar);  // a moment to land
+    CHECK(has(command(R"({"action":"get_drive"})"), "\"active\":true"));
+    run(1500);
+    CHECK(world().inCar);
+    CHECK(world().drive.on);
+    run(60000);
+    CHECK(has(command(R"({"action":"get_drive"})"), "\"status\":\"arrived\""));
+    CHECK(world().args["SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE"].back() == 0);
+}
+
+TEST(getting_out_ends_the_drive) {
+    sitInCar();
+    command(R"({"action":"drive_route","path":"0,0,0 400,0,0 800,0,0","speed":25})");
+    run(3000);
+    world().keys['F'] = true;
+    run(200);
+    world().keys['F'] = false;
+    world().inCar = false;
+    run(3000);
+    CHECK(!world().inCar);
+    CHECK(has(command(R"({"action":"get_drive"})"), "you left the driver's seat"));
 }
 
 TEST(a_route_needs_points_and_a_car) {

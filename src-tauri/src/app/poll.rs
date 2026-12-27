@@ -28,15 +28,15 @@ impl App {
         match self.monitor.take_presentmon_recovery() {
             Some(metrics::PresentMonRecovery::Restarted) => {
                 self.notify(
-                    "PresentMon exited unexpectedly — it was restarted automatically and \
-                     high-resolution frame timing has resumed (a few samples were lost in the gap).",
+                    "Frame timing stopped for a moment and is running again. A few frames weren't \
+                     counted.",
                     MessageKind::Warn,
                 );
             }
             Some(metrics::PresentMonRecovery::FellBackToCaption) => {
                 self.notify(
-                    "PresentMon exited unexpectedly and couldn't be restarted — frame timing has \
-                     fallen back to window-caption polling for the rest of this run.",
+                    "Frame timing stopped and couldn't be restarted. Until the game is restarted, \
+                     the frame rate comes from its window title, which is less detailed.",
                     MessageKind::Warn,
                 );
             }

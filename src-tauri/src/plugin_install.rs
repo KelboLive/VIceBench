@@ -397,6 +397,37 @@ fn mods_before_native(layer: LayerId, root: &Path) -> Option<PathBuf> {
     layer.is_native(root).then(|| bin.join(mods))
 }
 
+/// Takes the plugins a layer had before it became a native build out of use, by
+/// name. The game doesn't read that folder anymore, but the layer's launcher does,
+/// and warns about every plugin that's in both. Only what VIceBench puts there,
+/// and only what's in the new folder by now: somebody's other mods stay. One that
+/// can't be renamed does no harm.
+pub(crate) fn set_old_plugins_aside(mods_dir: &Path) {
+    let Some(root) = mods_dir.parent().filter(|_| is_native_builds(mods_dir)) else {
+        return;
+    };
+    let aside = |file: &Path| {
+        let mut name = file.as_os_str().to_owned();
+        name.push(".off");
+        std::fs::rename(file, name).is_ok()
+    };
+    let bin = root.join(contracts::BIN_DIR);
+    let mut had_vicehook = false;
+    for old in [bin.join("mods"), bin.join("plugins")] {
+        for plugin in [NATIVES_ASSET, CONTROL_ASSET, "Kerosene.asi", "ViceHook.dll"] {
+            let before = old.join(plugin);
+            if mods_dir.join(plugin).is_file() && before.is_file() && aside(&before) {
+                had_vicehook |= plugin == "ViceHook.dll";
+            }
+        }
+    }
+    // What loaded that ViceHook. VISE's file of the same name is its own.
+    let loader = bin.join("xinput1_4.dll");
+    if had_vicehook && !has_vise(&bin) && loader.is_file() {
+        aside(&loader);
+    }
+}
+
 pub(crate) fn plugin_files(mods_dir: &Path) -> [PathBuf; 2] {
     [NATIVES_ASSET, CONTROL_ASSET].map(|plugin| mods_dir.join(plugin))
 }
@@ -971,6 +1002,7 @@ fn write_plugin(
 
 /// What to say, and which folder to remember, once `plugin` is in place.
 fn installed(plugin: CompanionPlugin, mods_dir: &Path, tag: Option<&str>) -> InstallOutcome {
+    set_old_plugins_aside(mods_dir);
     let from = match &tag {
         Some(tag) => format!(" from {tag}"),
         None => String::new(),
@@ -1588,6 +1620,42 @@ mod tests {
         // Its own folder is never the second one.
         set_second_aside(LayerId::DARNER, &own).unwrap();
         set_second_aside(LayerId::VODKA, &beside).unwrap();
+    }
+
+    /// The launcher warns about a plugin that's in both folders.
+    #[test]
+    fn the_plugins_from_before_a_native_build_are_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (old, new) = (root.join("bin").join("mods"), root.join("mods"));
+        for folder in [&old, &new] {
+            std::fs::create_dir_all(folder).unwrap();
+            for file in [NATIVES_ASSET, "Kerosene.asi", "ViceHook.dll"] {
+                std::fs::write(folder.join(file), b"").unwrap();
+            }
+        }
+        std::fs::write(old.join(CONTROL_ASSET), b"").unwrap();
+        std::fs::write(old.join("Somebodys.asi"), b"").unwrap();
+        let loader = root.join("bin").join("xinput1_4.dll");
+        std::fs::write(&loader, b"").unwrap();
+
+        // The game still runs from `bin`: that's the folder in use.
+        set_old_plugins_aside(&new);
+        assert!(old.join("Kerosene.asi").is_file() && loader.is_file());
+
+        let program = LayerId::LARP_MORE_BETTER.default_target_exe();
+        std::fs::write(root.join(program), b"").unwrap();
+        std::fs::write(root.join(contracts::NATIVE_BUILD_SIGNS[0]), b"").unwrap();
+        set_old_plugins_aside(&new);
+        for file in [NATIVES_ASSET, "Kerosene.asi", "ViceHook.dll"] {
+            assert!(!old.join(file).exists());
+            assert!(old.join(format!("{file}.off")).is_file());
+            assert!(new.join(file).is_file());
+        }
+        assert!(!loader.exists());
+        // Not in the new folder yet, and not ours.
+        assert!(old.join(CONTROL_ASSET).is_file());
+        assert!(old.join("Somebodys.asi").is_file());
     }
 
     /// A layer that moved to a native build loads nothing from `bin` anymore, so

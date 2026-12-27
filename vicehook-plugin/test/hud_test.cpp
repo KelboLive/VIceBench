@@ -314,7 +314,7 @@ TEST(a_camera_route_flies_the_camera) {
     dump("flying");
     // Saved: the player is back.
     state("pending=none\n");
-    app(300);
+    app(1500);
     CHECK(!world().player.frozen && !mouse::g_looks);
     CHECK(!has(command(R"({"action":"get_position"})"), "cam_x"));
 }
@@ -341,6 +341,7 @@ TEST(a_preview_takes_the_camera_and_flying_goes_on_after) {
     app(300);
     CHECK(world().cam.x == 900);
     command(R"({"action":"freecam_stop"})");
+    app(1500);
     CHECK(!world().player.frozen);
     state("pending=route\nstops=2\nlegs=3000\n");
     app(300);
@@ -357,6 +358,7 @@ TEST(the_menu_holds_the_camera_still_and_can_send_the_player_on_foot) {
     press(kDown, 200);
     CHECK(world().cam.y == y);
     press(kEnter);
+    app(1500);
     CHECK(!world().player.frozen);
     press(kMenu);
     app(300);
@@ -487,7 +489,7 @@ TEST(a_wanted_driver_drives_a_getaway) {
     clickOn("Port Gellhorn Pier");
     dump("mouse-drive");
     CHECK(clickOn("Drive there", 0));
-    CHECK(world().drive.on && world().args["drive"][3] == 786468);
+    CHECK(world().drive.on && world().args["drive"][3] == 786495);
     CHECK(!mouse::g_isOpen);
     world().args["wanted"] = {2};
     run(1000);
@@ -495,7 +497,7 @@ TEST(a_wanted_driver_drives_a_getaway) {
     CHECK(world().args["drive"][0] == 55);
     world().args.erase("wanted");
     run(1000);
-    CHECK(world().args["drive"][3] == 786468);
+    CHECK(world().args["drive"][3] == 786495);
 }
 
 TEST(anywhere_on_the_map_will_do) {
@@ -799,4 +801,18 @@ TEST(a_weather_the_game_wont_have_is_said) {
     world().weatherRefused = false;
     CHECK(has(command(R"({"action":"set_weather","name":"am_rain","frozen":true})"), "weather set"));
     CHECK(world().sky == weather::joaat("am_rain"));
+}
+
+TEST(measuring_a_flight_is_covered) {
+    start();
+    command(R"({"action":"survey_ground","x":600,"y":0,"dx":1,"dy":0,"reach":60,"step":2,"steps":9})");
+    run(200);
+    CHECK(shown("Getting your flight ready") && shown("Point 2 of 9"));
+    dump("measuring");
+    run(4000);
+    CHECK(!shown("Getting your flight ready"));  // nothing came after it
+    // One that doesn't say how far along it is isn't for a flight.
+    command(R"({"action":"survey_ground","x":600,"y":0,"dx":1,"dy":0,"reach":60})");
+    run(200);
+    CHECK(!shown("Getting your flight ready"));
 }

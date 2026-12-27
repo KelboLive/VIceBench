@@ -21,6 +21,7 @@
 #include "landing.h"
 #include "main.h"
 #include "natives.h"
+#include "traffic.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,15 +36,18 @@ namespace autodrive {
 constexpr int kStyleCalm = 786603;
 constexpr float kDefaultSpeed = 15.0f;  // metres a second, about 55 km/h
 
-// Kerosene's own set: goes round traffic and runs red lights, or cuts through
-// anywhere as fast as it can.
+// Calm and Getaway are Kerosene's. Fast goes round everything it can, stops for
+// what it can't, and only leaves out the lights: 1 and 2 stop for vehicles and
+// people, 4 to 32 steer around those, parked ones and things. Kerosene's own
+// (786468) has only 4 and 32, and drives into whatever it can't swerve around.
+constexpr int kStyleFast = 786432 | 1 | 2 | 4 | 8 | 16 | 32;
 struct Style {
     const char* name;
     int flags;
     float aggression, speed;
 };
 constexpr Style kStyles[] = {{"Calm", kStyleCalm, 0.0f, 18.0f},
-                             {"Fast", 786468, 0.5f, 36.0f},
+                             {"Fast", kStyleFast, 0.3f, 36.0f},
                              {"Getaway", 1074528293 | 256 | 512 | 2097152, 1.0f, 55.0f}};
 constexpr int kStyleCount = 3;
 inline float aggressionOf(int flags) {
@@ -64,10 +68,26 @@ constexpr ULONGLONG kStuckMs = 30000;  // red lights and queues are long; the ta
 constexpr ULONGLONG kStoppingMs = 4000;
 constexpr ULONGLONG kStuckHurriedMs = 5000;  // nothing to wait for when it doesn't stop at lights
 constexpr int kMaxRetries = 5, kMaxHurriedRetries = 20;
+// Thrown off, or out of the windscreen: back on after a moment, or once they
+// stopped tumbling.
+constexpr ULONGLONG kThrownMs = 1500, kTumblingMs = 8000;
+constexpr ULONGLONG kGotOutMs = 3000;  // the key for getting out was pressed this recently
+constexpr int kMaxFalls = 8;           // since the last point of the route
 // On a route:
 constexpr float kAheadSeconds = 2.5f, kAheadMin = 45.0f, kAheadMax = 140.0f;  // when the next point takes over
 constexpr float kLost = 150.0f;            // passed a point by less than this still counts as driven through
 constexpr ULONGLONG kCirclingMs = 40000;   // moving, and no nearer to a point for this long: leave it out
+
+// The task brakes for the place it was given. So on a straight stretch that's a
+// later point of the route, and it's only given again when that comes near: a new
+// one makes the driver choose his line again.
+constexpr float kReach = 400.0f, kStraight = 0.94f;  // metres; the cosine of about 20 degrees
+constexpr float kBrakeSeconds = 5.0f, kBrakeMin = 90.0f, kBrakeMax = 280.0f;
+
+// Looking out for traffic. The driver is told to slow down, and if that isn't
+// enough the car is held back itself, no harder than good brakes would.
+constexpr ULONGLONG kLookOutMs = 100;
+constexpr float kTooFast = 2.0f, kHardBrakes = 1.1f;  // over what's allowed; off the speed at each look
 
 enum class Phase { Off, Driving, Stopping };
 
@@ -75,7 +95,9 @@ struct State {
     Phase phase = Phase::Off;
     Entity vehicle;
     Vector3 target{};  // where it was asked to go
-    Vector3 dest{};    // the road node the task drives to
+    Vector3 dest{};    // the road node there
+    Vector3 go{};      // the one the task drives to: that, or one further on
+    size_t goAhead = 0;  // how many points further
     float speed = kDefaultSpeed;
     float stopRange = kDefaultStopRange;
     int style = kStyleCalm;
@@ -84,15 +106,28 @@ struct State {
     bool chased = false;
     ULONGLONG since = 0, next = 0, stillSince = 0, stopBy = 0;
     int retries = 0;
+    ULONGLONG offSince = 0, outKey = 0;  // out of the seat; asked to get out
+    int falls = 0;
     std::vector<Vector3> route;  // empty when it's going to one place
     size_t leg = 0;              // which of them `target` is
     bool loop = false, onRoad = false;
     Vector3 way{};               // which way the route goes at `target`
     float nearest = 0.0f;        // the closest it has been to `target`
     ULONGLONG nearestAt = 0;
+    float allowed = traffic::kFree, told = 0.0f;  // by the traffic ahead; the last speed asked for
+    ULONGLONG nextLook = 0;
+    int brakes = 0;
+    bool braking = false;
+    float top = 0.0f, sum = 0.0f;  // metres a second, for `report`
+    int samples = 0;
     std::string last = "not driving";  // how the last drive ended, for get_drive
 };
 inline State g;
+
+// How a drive of some length went, for whoever watches. Emptied by the reader.
+inline std::string report;
+inline void log(const std::string& text) { logLine(("[VIceBench] " + text).c_str()); }
+inline int kmh(float speed) { return static_cast<int>(speed * 3.6f + 0.5f); }
 
 inline bool active() { return g.phase != Phase::Off; }
 
@@ -176,15 +211,41 @@ inline bool laneNear(const Vector3& to, float carZ, const Vector3& way, Vector3*
 inline int styleNow() { return g.chased ? kStyles[2].flags : g.style; }
 inline float cruise() {
     const float speed = g.chased ? std::max(g.speed, kStyles[2].speed) : g.speed;
-    return g.slow ? std::min(speed, kSlowSpeed) : speed;
+    return std::min(g.slow ? std::min(speed, kSlowSpeed) : speed, g.allowed);
+}
+
+// 1: never knocked off, 0: as usual (Kerosene's Never Fall Off Bike).
+inline void holdOn(const Entity& player, bool on) {
+    if (player.valid() && nativeExists(0xE4B883B7859ACA96ull)) PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(player, on ? 1 : 0);
+}
+
+// Where the task goes from here: along the route for as long as it's straight.
+inline void lookAhead() {
+    g.go = g.dest;
+    g.goAhead = 0;
+    if (g.route.empty() || !g.onRoad) return;
+    const size_t n = g.route.size();
+    Vector3 way = g.way;
+    float soFar = 0.0f;
+    for (size_t ahead = 1; ahead < n && (g.loop || g.leg + ahead < n); ++ahead) {
+        const Vector3 &from = g.route[(g.leg + ahead - 1) % n], &to = g.route[(g.leg + ahead) % n];
+        const float length = flat(from, to);
+        if (length < 1.0f || (soFar += length) > kReach) return;
+        const Vector3 leg{(to.x - from.x) / length, (to.y - from.y) / length, 0.0f};
+        Vector3 node{};
+        if (leg.x * way.x + leg.y * way.y < kStraight || !laneNear(to, g.dest.z, leg, &node)) return;
+        g.go = node;
+        g.goAhead = ahead;
+    }
 }
 
 inline void giveTask(const Entity& player) {
+    lookAhead();
     PED::SET_DRIVER_ABILITY(player, 1.0f);
     PED::SET_DRIVER_AGGRESSIVENESS(player, aggressionOf(styleNow()));
-    TASK::TASK_VEHICLE_DRIVE_TO_COORD(player, g.vehicle, g.dest, cruise(), 1, 0, styleNow(), g.stopRange * 0.5f, -1.0f);
+    TASK::TASK_VEHICLE_DRIVE_TO_COORD(player, g.vehicle, g.go, cruise(), 1, 0, styleNow(), g.stopRange * 0.5f, -1.0f);
     TASK::SET_DRIVE_TASK_DRIVING_STYLE(player, static_cast<Hash>(styleNow()));
-    TASK::SET_DRIVE_TASK_CRUISE_SPEED(player, cruise());
+    TASK::SET_DRIVE_TASK_CRUISE_SPEED(player, g.told = cruise());
 }
 
 // Makes `leg` of the route the place to drive to.
@@ -210,13 +271,28 @@ inline bool through(const Vector3& at, float speed) {
     return left < kLost && (at.x - g.target.x) * g.way.x + (at.y - g.target.y) * g.way.y > 0.0f;
 }
 
-inline void nextLeg(const Entity& player, const Vector3& at, float speed) {
+// Before he brakes for where the task goes: further on, if the road is straight.
+inline void reachOn(const Entity& player, const Vector3& at, float speed) {
+    if (g.route.empty() || flat(at, g.go) > std::clamp(speed * kBrakeSeconds, kBrakeMin, kBrakeMax)) return;
+    const Vector3 before = g.go;
+    lookAhead();
+    if (flat(before, g.go) > 1.0f) giveTask(player);
+}
+
+// `keepOn`: the driver is getting on fine.
+inline void nextLeg(const Entity& player, const Vector3& at, float speed, bool keepOn = false) {
     // Points can be closer together than a fast car needs to look ahead.
-    for (size_t skipped = 0; skipped < g.route.size(); ++skipped) {
+    size_t passed = 0;
+    while (passed < g.route.size()) {
         aimAt((g.leg + 1) % g.route.size(), at);
+        ++passed;
         if (!through(at, speed)) break;
     }
-    giveTask(player);
+    g.falls = 0;
+    if (!keepOn || passed > g.goAhead) return giveTask(player);
+    // On its way to one after this.
+    g.goAhead -= passed;
+    reachOn(player, at, speed);
 }
 
 // Wedged against something: back on the road where it is, facing the route.
@@ -230,13 +306,44 @@ inline bool freeCar(const Vector3& at) {
     return true;
 }
 
+inline void end(const char* why);
+
+// Out of the seat without having asked for it. Puts the vehicle back on its
+// wheels and the player back on it; tick() goes on once they sit.
+inline void backOn(const Entity& player, ULONGLONG now) {
+    if (g.offSince == 0) g.offSince = now;
+    const ULONGLONG off = now - g.offSince;
+    if (off < kThrownMs || (off < kTumblingMs && PED::IS_PED_RAGDOLL(player))) return;
+    if (ENTITY::IS_ENTITY_DEAD(g.vehicle)) return end("the vehicle is wrecked");
+    log("drive: off the vehicle, back on");
+    if (++g.falls > kMaxFalls) return end("you kept falling off");
+    const Vector3 at = ENTITY::GET_ENTITY_COORDS(g.vehicle, FALSE);
+    if (!freeCar(at)) {
+        landing::place(g.vehicle, Vector3{at.x, at.y, at.z + 0.5f});
+        ENTITY::SET_ENTITY_HEADING(g.vehicle, ENTITY::GET_ENTITY_HEADING(g.vehicle));  // upright, too
+    }
+    if (nativeExists(0xFE1F80AD8D9CCCDAull)) VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(g.vehicle, TRUE, 0, FALSE);
+    VEHICLE::SET_VEHICLE_FIXED(g.vehicle);
+    VEHICLE::SET_VEHICLE_FORWARD_SPEED(g.vehicle, 0.0f, FALSE);
+    VEHICLE::SET_VEHICLE_ENGINE_ON(g.vehicle, TRUE, TRUE, FALSE);
+    PED::SET_PED_INTO_VEHICLE(player, g.vehicle, -1);
+    g.offSince = now;  // not seated by the next check: again after a while
+}
+
 inline void end(const char* why) {
     if (!active()) return;
     g.phase = Phase::Off;
     g.last = why;
+    if (g.samples > 0) {
+        const std::string speeds = std::to_string(kmh(g.sum / static_cast<float>(g.samples))) + " km/h on average, " +
+                                   std::to_string(kmh(g.top)) + " at most";
+        log("drive: " + std::string(why) + ", asked for " + std::to_string(kmh(g.speed)) + " km/h, " + speeds + ", braked for traffic " + std::to_string(g.brakes) + " times");
+        if (g.samples > 40) report = speeds;
+    }
     const Entity player = PLAYER::PLAYER_PED_ID();
     // Not _IMMEDIATELY: that would pull the player out of the seat.
     if (player.valid()) TASK::CLEAR_PED_TASKS(player, FALSE, FALSE);
+    holdOn(player, false);
     g.vehicle = Entity{};
     g.route.clear();
 }
@@ -266,13 +373,18 @@ inline bool start(const Entity& player, const Vector3& to, float speed, int styl
     g.target = to;
     g.dest = roadNear(to, at.z);
     g.speed = std::clamp(speed, kMinSpeed, kMaxSpeed);
+    g.top = g.sum = 0.0f;
+    g.allowed = traffic::kFree;
+    g.brakes = 0;
+    g.braking = false;
+    g.samples = 0;
     g.stopRange = std::clamp(stopRange, 3.0f, 100.0f);
     g.style = style;
     g.slow = false;
     g.evade = evade;
     g.chased = false;
-    g.retries = 0;
-    g.stillSince = 0;
+    g.retries = g.falls = 0;
+    g.stillSince = g.offSince = g.outKey = 0;
     g.since = GetTickCount64();
     g.next = 0;
     if (std::min(flat(at, g.dest), flat(at, g.target)) < g.stopRange) {
@@ -283,6 +395,7 @@ inline bool start(const Entity& player, const Vector3& to, float speed, int styl
     }
     g.phase = Phase::Driving;
     g.last = "driving";
+    holdOn(player, true);
     giveTask(player);
     return true;
 }
@@ -299,6 +412,7 @@ inline bool startRoute(const Entity& player, std::vector<Vector3> route, float s
     g.vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
     g.phase = Phase::Driving;
     g.last = "driving";
+    holdOn(player, true);
     g.route = std::move(route);
     g.loop = loop && g.route.size() > 1;
     aimAt(0, at);
@@ -308,20 +422,45 @@ inline bool startRoute(const Entity& player, std::vector<Vector3> route, float s
     return true;
 }
 
+inline bool readPad(VhPad& pad) {
+    using GetPad = BOOL (*)(VhPad*);
+    static const auto getPad = reinterpret_cast<GetPad>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "getPadState")));  // ViceHook 0.6.0+
+    return getPad && getPad(&pad);
+}
+
 // W A S D, Space, the left stick or a trigger: the person wants the wheel.
 inline bool playerSteering() {
     constexpr int kKeys[] = {'W', 'A', 'S', 'D', VK_SPACE};
     for (const int key : kKeys) {
         if (GetAsyncKeyState(key) & 0x8000) return true;
     }
-    using GetPad = BOOL (*)(VhPad*);
-    static const auto getPad = reinterpret_cast<GetPad>(
-        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "getPadState")));  // ViceHook 0.6.0+
     VhPad pad{};
-    if (!getPad || !getPad(&pad)) return false;
+    if (!readPad(pad)) return false;
     constexpr int kStick = 16000, kTrigger = 60;  // well past a resting thumb
     return std::abs(static_cast<int>(pad.thumbLX)) > kStick || std::abs(static_cast<int>(pad.thumbLY)) > kStick ||
            pad.leftTrigger > kTrigger || pad.rightTrigger > kTrigger;
+}
+
+// F, Enter or Y: they're getting out themselves.
+inline bool playerGettingOut() {
+    if ((GetAsyncKeyState('F') | GetAsyncKeyState(VK_RETURN)) & 0x8000) return true;
+    VhPad pad{};
+    return readPad(pad) && (pad.buttons & 0x8000) != 0;
+}
+
+inline void lookOut(const Entity& player, ULONGLONG now) {
+    if (now < g.nextLook) return;
+    g.nextLook = now + kLookOutMs;
+    const float speed = ENTITY::GET_ENTITY_SPEED(g.vehicle);
+    // A getaway goes through whatever there is.
+    g.allowed = styleNow() == kStyles[2].flags ? traffic::kFree : traffic::allowed(player, g.vehicle, speed);
+    const float wanted = cruise();
+    if (std::fabs(wanted - g.told) > 0.5f) TASK::SET_DRIVE_TASK_CRUISE_SPEED(player, g.told = wanted);
+    const bool braking = speed > g.allowed + kTooFast;
+    if (braking) VEHICLE::SET_VEHICLE_FORWARD_SPEED(g.vehicle, std::max(g.allowed, speed - kHardBrakes), FALSE);
+    if (braking && !g.braking) ++g.brakes;
+    g.braking = braking;
 }
 
 // Once a frame. `inputOurs` is true while something else owns the keyboard
@@ -330,15 +469,31 @@ inline void tick(bool inputOurs = false) {
     if (!active()) return;
     const ULONGLONG now = GetTickCount64();
     if (!inputOurs && now - g.since > kGraceMs && playerSteering()) return end("you took the wheel");
+    if (!inputOurs && playerGettingOut()) g.outKey = now;
+    if (g.phase == Phase::Driving && g.offSince == 0 && ENTITY::DOES_ENTITY_EXIST(g.vehicle)) lookOut(PLAYER::PLAYER_PED_ID(), now);
     if (now < g.next) return;
     g.next = now + (g.phase == Phase::Driving ? kCheckMs : 100);
 
     const Entity player = PLAYER::PLAYER_PED_ID();
     if (!player.valid() || PED::IS_PED_DEAD_OR_DYING(player, TRUE)) return end("you died");
-    if (!ENTITY::DOES_ENTITY_EXIST(g.vehicle) || VEHICLE::GET_PED_IN_VEHICLE_SEAT(g.vehicle, -1) != player) {
-        return end("you left the driver's seat");
+    if (!ENTITY::DOES_ENTITY_EXIST(g.vehicle)) return end("the vehicle is gone");
+    if (VEHICLE::GET_PED_IN_VEHICLE_SEAT(g.vehicle, -1) != player) {
+        const bool asked = g.outKey != 0 && now - g.outKey < kGotOutMs;
+        if (asked || g.phase == Phase::Stopping || PED::IS_PED_IN_ANY_VEHICLE(player, FALSE, FALSE, FALSE))
+            return end("you left the driver's seat");
+        return backOn(player, now);
     }
+    if (g.offSince != 0) {
+        g.offSince = g.stillSince = 0;
+        g.nearestAt = now;
+        giveTask(player);
+    }
+    // Again and again: getting on, or the game itself, can set it back.
+    holdOn(player, true);
     const float speed = ENTITY::GET_ENTITY_SPEED(g.vehicle);
+    g.top = std::max(g.top, speed);
+    g.sum += speed;
+    ++g.samples;
 
     if (g.phase == Phase::Stopping) {
         if (speed < 1.0f || now > g.stopBy) {
@@ -352,13 +507,14 @@ inline void tick(bool inputOurs = false) {
     const Vector3 at = ENTITY::GET_ENTITY_COORDS(g.vehicle, FALSE);
     if (through(at, speed)) {
         g.nearestAt = now;
-        return nextLeg(player, at, speed);
+        return nextLeg(player, at, speed, true);
     }
     if (!g.route.empty() && !g.onRoad) {
         // The roads there weren't loaded when it set off.
         g.onRoad = laneNear(g.target, at.z, g.way, &g.dest);
         if (g.onRoad) giveTask(player);
     }
+    if (speed > 5.0f) reachOn(player, at, speed);
     const float left = toTarget();
     if (left < g.nearest - 5.0f) g.nearest = left, g.nearestAt = now;
     if (left < g.stopRange) {
@@ -395,6 +551,7 @@ inline void tick(bool inputOurs = false) {
     if (now - g.stillSince < (calm ? kStuckMs : kStuckHurriedMs)) return;
     if (++g.retries > (calm ? kMaxRetries : kMaxHurriedRetries)) return end("the car isn't moving (no road route?)");
     g.stillSince = g.nearestAt = now;
+    log("drive: stuck, try " + std::to_string(g.retries));
     // Asking again is enough most of the time. Then the next point, and then
     // the car itself needs a hand.
     if (g.retries == 2 && !lastLeg()) return nextLeg(player, at, speed);

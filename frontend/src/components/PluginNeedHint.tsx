@@ -8,7 +8,7 @@ import { api, type PluginNeed } from '../lib/api';
 import { useCommandRunner } from '../lib/useCommandRunner';
 import { useStore } from '../state';
 
-const SAYS: Record<PluginNeed['trouble'], { why: (layer: ReactNode) => ReactNode; button: string }> = {
+const SAYS: Record<PluginNeed['trouble'], { why: (layer: ReactNode) => ReactNode; button: string | null }> = {
   Missing: {
     why: layer => <>{layer} doesn’t have VIceBench’s plugins in the folder it loads them from. Every layer needs its own, and so does a new kind of build.</>,
     button: 'Install the plugins',
@@ -24,6 +24,10 @@ const SAYS: Record<PluginNeed['trouble'], { why: (layer: ReactNode) => ReactNode
   Twice: {
     why: layer => <>{layer} has two sets of VIceBench’s plugins, and they get in each other’s way.</>,
     button: 'Keep one set',
+  },
+  NotLoaded: {
+    why: layer => <>{layer} started before the new plugins were installed and still runs the old ones. Restart the game to use them.</>,
+    button: null,
   },
 };
 
@@ -53,10 +57,12 @@ export function PluginNeedHint(): ReactElement | null {
           <button type="button" className="hint-later" onClick={() => setNotNow(which)}>
             Not now
           </button>
-          <button type="button" className="hint-cta" disabled={busy}
-            onClick={() => void run(() => api.installAllCompanionPlugins(), 'install_all_companion_plugins')}>
-            {busy ? 'Installing…' : button}
-          </button>
+          {button !== null && (
+            <button type="button" className="hint-cta" disabled={busy}
+              onClick={() => void run(() => api.installAllCompanionPlugins(), 'install_all_companion_plugins')}>
+              {busy ? 'Installing…' : button}
+            </button>
+          )}
         </span>
       )}
     </div>

@@ -38,14 +38,20 @@ static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 /// By the plugin's folder and what was asked.
 type Known = HashMap<(PathBuf, [i32; 5]), Surface>;
 
-fn measure(dir: &Path, at: (f32, f32), way: (f32, f32), reach: f32) -> Result<Surface> {
+fn measure(
+    dir: &Path,
+    at: (f32, f32),
+    way: (f32, f32),
+    reach: f32,
+    step: (usize, usize),
+) -> Result<Surface> {
     let asked = [at.0, at.1, way.0 * 10.0, way.1 * 10.0, reach].map(|v| (v * 10.0).round() as i32);
     let key = (dir.to_path_buf(), asked);
     let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(found) = known().as_ref().and_then(|k| k.get(&key)) {
         return Ok(*found);
     }
-    let found = plugin::survey_ground(dir, at, way, reach)?;
+    let found = plugin::survey_ground(dir, at, way, reach, step)?;
     known().get_or_insert_default().insert(key, found);
     Ok(found)
 }
@@ -79,7 +85,14 @@ fn watched(dir: &Path, stops: &[CamWaypoint], wanted: impl Fn() -> bool) -> Resu
     if !wanted() {
         bail!("called off");
     }
-    let found = measure(dir, (x, y), (1.0, 0.0), AROUND_A_SPOT).context("the spot it looks at")?;
+    let found = measure(
+        dir,
+        (x, y),
+        (1.0, 0.0),
+        AROUND_A_SPOT,
+        (stops.len(), stops.len()),
+    )
+    .context("the spot it looks at")?;
     Ok(Some((found.z + found.top) / 2.0 + 1.0))
 }
 
@@ -96,7 +109,7 @@ fn visit(dir: &Path, stops: &[CamWaypoint], wanted: impl Fn() -> bool) -> Result
         // Half way to the next stop: that one looks at the other half.
         let reach = apart(before, at).max(apart(at, after)) / 2.0 + CLEARANCE;
         found.push(
-            measure(dir, (at.x, at.y), way, reach)
+            measure(dir, (at.x, at.y), way, reach, (i + 1, stops.len()))
                 .with_context(|| format!("point {} of {}", i + 1, stops.len()))?,
         );
     }

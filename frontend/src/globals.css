@@ -938,8 +938,16 @@ input:focus {
   background: rgba(255, 255, 255, 0.15);
 }
 
-.btn:active {
+.btn:active:not(:disabled) {
   transform: scale(0.97);
+}
+
+/* Not to be pressed now. It waits a moment, so that a button that's only busy
+   doesn't blink. */
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  transition: opacity 0.15s 0.2s;
 }
 
 /* One filled colour app-wide: teal is the thing to press. `.primary` (run and
@@ -2257,10 +2265,10 @@ textarea.ini-editor:focus {
   animation: slidein 0.25s var(--ease);
   max-width: 420px;
   cursor: pointer;
-  transition: opacity 0.15s;
+  transition: background 0.15s;
 }
 
-.toast:hover { opacity: 0.8; }
+.toast:hover { background: #342850; }
 .toast.info { color: var(--accent); }
 .toast.warn { color: var(--warn); }
 .toast.error { color: var(--bad); }

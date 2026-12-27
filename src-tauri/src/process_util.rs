@@ -309,6 +309,20 @@ pub(crate) fn loaded_files(_pid: u32) -> Vec<std::path::PathBuf> {
     Vec::new()
 }
 
+/// When the program with this id was started.
+pub(crate) fn started_at(pid: u32) -> Option<std::time::SystemTime> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate};
+    let pid = Pid::from_u32(pid);
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        false,
+        ProcessRefreshKind::nothing(),
+    );
+    let since = sys.process(pid)?.start_time();
+    (since > 0).then(|| std::time::UNIX_EPOCH + std::time::Duration::from_secs(since))
+}
+
 /// Whether the program with this id is still running.
 pub(crate) fn is_running(pid: u32) -> bool {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};

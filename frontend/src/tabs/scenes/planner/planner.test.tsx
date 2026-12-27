@@ -189,6 +189,13 @@ describe('Planner', () => {
   it('needs the game for trying it', () => {
     open({ attached: false });
     expect((screen.getByRole('button', { name: 'Try it now' }) as HTMLButtonElement).disabled).toBe(true);
+    // And says so, without having to point at it.
+    expect(screen.getByText(/^Start the game to try it/)).toBeTruthy();
+  });
+
+  it('says nothing about the game while it runs', () => {
+    open();
+    expect(screen.queryByText(/^Start the game to try it/)).toBeNull();
   });
 });
 
