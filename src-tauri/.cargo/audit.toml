@@ -1,0 +1,9 @@
+# What `cargo audit` may pass over, and why. Look again when a dependency is updated.
+[advisories]
+ignore = [
+    # zbus: a message on D-Bus can cut a program off from it. D-Bus is Linux's, and
+    # zbus is only in Cargo.lock for Linux: `cargo tree --target
+    # x86_64-pc-windows-msvc -i zbus` finds nothing. The fix needs zbus 6, which
+    # what depends on it doesn't take yet.
+    "RUSTSEC-2026-0724",
+]
