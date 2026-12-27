@@ -400,6 +400,12 @@ fn plugins_row(facts: &Facts, layer: &str) -> Said {
             "They're from another version of VIceBench.".to_string(),
             install,
         ),
+        (Some(PluginTrouble::NotLoaded), ..) => (
+            Warn,
+            "Installed, but the game was open already and still runs without the new ones. Restart it."
+                .to_string(),
+            None,
+        ),
         (Some(PluginTrouble::Missing), ..) | (None, false, _) => (
             Warn,
             "Not installed. Benchmarks work, but scenes need them.".to_string(),

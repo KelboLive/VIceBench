@@ -22,6 +22,8 @@ pub enum PluginTrouble {
     Outdated,
     /// Another layer has them, or this one before it became a native build.
     Missing,
+    /// Nothing, but the open game started before they were put there.
+    NotLoaded,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -34,16 +36,19 @@ pub struct PluginNeed {
 /// Looks at the folder the layer in effect loads plugins from, off the lock.
 /// Returns whether the answer is another than before.
 pub fn refresh(app: &SharedApp) -> bool {
-    let (layer, folders) = {
+    let (layer, folders, game) = {
         let guard = crate::commands::lock_app(app);
         if guard.plugin_install_in_flight {
             return false;
         }
         let layer = guard.config.active_runner();
-        (layer, plugin_install::layer_folders(&guard))
+        let game = guard.monitor.is_attached().then(|| guard.monitor.pid());
+        (layer, plugin_install::layer_folders(&guard), game.flatten())
     };
+    let started = game.and_then(crate::process_util::started_at);
     let need = layer.zip(folders).and_then(|(layer, folders)| {
-        let trouble = trouble_in(&folders)?;
+        let trouble = trouble_in(&folders)
+            .or_else(|| newer_than(&folders.mods, started?).then_some(PluginTrouble::NotLoaded))?;
         Some(PluginNeed {
             layer: layer.display_name().to_string(),
             trouble,
@@ -84,6 +89,18 @@ fn trouble_in(folders: &Folders) -> Option<PluginTrouble> {
         return Some(PluginTrouble::CannotLoad);
     }
     is_outdated(mods).then_some(PluginTrouble::Outdated)
+}
+
+/// Whether a plugin was put here after the game started. It still runs the ones
+/// from before, which can do less or do it wrong.
+fn newer_than(mods: &Path, started: std::time::SystemTime) -> bool {
+    // The start is only known to the second.
+    let started = started + std::time::Duration::from_secs(1);
+    plugin_install::plugin_files(mods).iter().any(|file| {
+        std::fs::metadata(file)
+            .and_then(|file| file.modified())
+            .is_ok_and(|put| put > started)
+    })
 }
 
 /// Whether a plugin in this folder isn't the one this VIceBench has. They're only
@@ -146,5 +163,19 @@ mod tests {
         assert_eq!(trouble_in(&folders), Some(PluginTrouble::Outdated));
         put(&at("second"), &["ViceBenchControl.asi"]);
         assert_eq!(trouble_in(&folders), Some(PluginTrouble::Twice));
+    }
+
+    #[test]
+    fn plugins_put_there_during_the_game_need_a_restart() {
+        use std::time::{Duration, SystemTime};
+        let dir = tempfile::tempdir().unwrap();
+        let ago = |seconds| SystemTime::now() - Duration::from_secs(seconds);
+        assert!(!newer_than(dir.path(), ago(60)));
+        put(dir.path(), &["ViceBenchNatives.asi"]);
+        assert!(newer_than(dir.path(), ago(60)));
+        assert!(!newer_than(dir.path(), SystemTime::now()));
+        // This very test is a program that runs.
+        let ours = crate::process_util::started_at(std::process::id()).unwrap();
+        assert!(ours <= SystemTime::now());
     }
 }

@@ -489,7 +489,7 @@ TEST(a_wanted_driver_drives_a_getaway) {
     clickOn("Port Gellhorn Pier");
     dump("mouse-drive");
     CHECK(clickOn("Drive there", 0));
-    CHECK(world().drive.on && world().args["drive"][3] == 786468);
+    CHECK(world().drive.on && world().args["drive"][3] == 786495);
     CHECK(!mouse::g_isOpen);
     world().args["wanted"] = {2};
     run(1000);
@@ -497,7 +497,7 @@ TEST(a_wanted_driver_drives_a_getaway) {
     CHECK(world().args["drive"][0] == 55);
     world().args.erase("wanted");
     run(1000);
-    CHECK(world().args["drive"][3] == 786468);
+    CHECK(world().args["drive"][3] == 786495);
 }
 
 TEST(anywhere_on_the_map_will_do) {

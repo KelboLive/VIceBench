@@ -511,7 +511,7 @@ export interface PluginRowStatus {
   verified: boolean | null;
 }
 
-export type PluginTrouble = 'Twice' | 'CannotLoad' | 'Outdated' | 'Missing';
+export type PluginTrouble = 'Twice' | 'CannotLoad' | 'Outdated' | 'Missing' | 'NotLoaded';
 
 export interface PresentMonStatus {
   installed: boolean;

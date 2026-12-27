@@ -569,6 +569,7 @@ void commandMain() {
             job();
         }
         freecam::bringHome();
+        if (!autodrive::report.empty()) pushToast("Drove " + std::exchange(autodrive::report, {}));
         if (landing::watch()) pushToast("The ground there wouldn't hold you, so you're back where you were");
         if (const ULONGLONG now = GetTickCount64(); now >= nextCheck) {
             nextCheck = now + kCommandCheckMs;

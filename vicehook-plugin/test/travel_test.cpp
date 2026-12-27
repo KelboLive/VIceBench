@@ -145,6 +145,23 @@ TEST(a_route_is_driven_through_without_slowing_down) {
     CHECK(std::hypot(world().car.at.x - 800, world().car.at.y - 400) < 20);
 }
 
+TEST(a_straight_road_is_one_long_drive) {
+    sitInCar();
+    std::string path = "0,0,0";
+    for (int i = 1; i <= 12; ++i) path += " " + std::to_string(i * 150) + ",0,0";
+    command(R"({"action":"drive_route","path":")" + path + R"(","speed":50,"driving_style":786495})");
+    CHECK(world().drive.to.x == 450);  // not the next point, which he'd brake for
+    float closest = 1e9f;
+    for (int i = 0; i < 260 && world().drive.to.x < 1800; ++i) {
+        run(100);
+        closest = std::min(closest, world().drive.to.x - world().car.at.x);
+    }
+    CHECK(closest > 200);
+    CHECK(world().drive.given < 9);  // twelve points
+    run(60000);
+    CHECK(has(command(R"({"action":"get_drive"})"), "\"status\":\"arrived\""));
+}
+
 TEST(a_route_goes_round_until_told_to_stop) {
     sitInCar();
     command(R"({"action":"drive_route","path":"0,0,0 300,0,0 300,300,0 0,300,0","speed":30,"loop":true})");

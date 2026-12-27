@@ -415,6 +415,7 @@ void scriptRegister(HMODULE, void (*main)()) {
     makecontext(&fiber->context, reinterpret_cast<void (*)()>(entry), 2, unsigned(p >> 32), unsigned(p));
     g_fibers.push_back(std::move(fiber));
 }
+void logLine(const char*) {}
 void scriptUnregister(HMODULE) {}
 void scriptWait(DWORD ms) {
     Fiber* self = g_current;

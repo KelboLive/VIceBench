@@ -347,7 +347,7 @@ inline std::vector<Row> planRows() {
                            planChanged();
                        },
                        {}});
-        out.push_back(chooses("speed", "Speed", "As fast as it goes when the road is clear.", kDriveSpeeds, p.driveSpeed));
+        out.push_back(chooses("speed", "Speed", "The fastest he may go. Corners and traffic slow him down.", kDriveSpeeds, p.driveSpeed));
     } else if (kindNow() == route::Kind::Walk) {
         out.push_back(chooses("speed", "Speed", "How fast you go.", kWalkSpeeds, p.walkSpeed));
     } else {
