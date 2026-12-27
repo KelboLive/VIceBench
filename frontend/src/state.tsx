@@ -20,9 +20,10 @@
  *   finished run keeps its data on screen until the next run starts, so the
  *   graph and stat tiles never blank while idle.
  * - Toasts are one-shot from the backend (it dedups by message text); the
- *   frontend auto-dismisses after 3300 ms and on click.
+ *   frontend auto-dismisses after `toastTime` and on click.
  * - A finished run refreshes History exactly once (`finished_run_id`).
  */
+import { TOAST_AFTER_HOVER, toastTime } from './lib/toast-time';
 import {
   createContext,
   useCallback,
@@ -215,6 +216,9 @@ interface Store {
    * see the "Toast action contract" doc comment above `ToastItem`. */
   pushToast: (text: string, kind: MessageKind, action?: { label: string; onClick: () => void }) => void;
   dismissToast: (id: number) => void;
+  /** While the pointer or the focus is on one, it stays. */
+  holdToast: (id: number) => void;
+  releaseToast: (id: number) => void;
   /** True once the first snapshot has loaded — gates load-time flicker. */
   ready: boolean;
   /** Bootstrap failure message (null while loading or after success). */
@@ -284,36 +288,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const lastErrorLogCount = useRef<number | null>(null);
   /** In-flight toast timers: toast id → pending timeout handles. */
   const toastTimers = useRef<Map<number, number[]>>(new Map());
+  /** The ones sliding out: hovering over one doesn't bring it back. */
+  const toastsOut = useRef<Set<number>>(new Set());
+
+  const dismissAfter = useCallback((id: number, ms: number) => {
+    // Gone already, or on its way out by a click.
+    if (toastsOut.current.has(id)) return;
+    const handles: number[] = [];
+    const autoDismiss = window.setTimeout(() => {
+      toastsOut.current.add(id);
+      setToasts(prev => prev.map(t => (t.id === id ? { ...t, out: true } : t)));
+      const remove = window.setTimeout(() => {
+        setToasts(prev => prev.filter(t => t.id !== id));
+        // The toast's lifecycle is over: drop the entries so they can't linger.
+        toastTimers.current.delete(id);
+        toastsOut.current.delete(id);
+      }, 200);
+      handles.push(remove);
+    }, ms);
+    handles.push(autoDismiss);
+    toastTimers.current.set(id, handles);
+  }, []);
 
   const pushToast = useCallback(
     (text: string, kind: MessageKind, action?: { label: string; onClick: () => void }) => {
       const id = ++toastSeq.current;
       setToasts(prev => [...prev, { id, text, kind, out: false, action: action ?? null }]);
-      const handles: number[] = [];
-      const autoDismiss = window.setTimeout(() => {
-        setToasts(prev => prev.map(t => (t.id === id ? { ...t, out: true } : t)));
-        const remove = window.setTimeout(() => {
-          setToasts(prev => prev.filter(t => t.id !== id));
-          // The toast's lifecycle is over: drop the Map entry so it can't
-          // linger (the auto-dismiss path never passes through dismissToast,
-          // which is the only other place entries are removed).
-          toastTimers.current.delete(id);
-        }, 200);
-        handles.push(remove);
-      }, action || JUST_SAVED.test(text) ? 8000 : 3300); // Longer when there's something to press.
-      handles.push(autoDismiss);
-      toastTimers.current.set(id, handles);
+      dismissAfter(id, toastTime(text, kind, action !== undefined || JUST_SAVED.test(text)));
     },
-    [],
+    [dismissAfter],
   );
 
+  /** Someone is reading it: it stays until they're done. */
+  const holdToast = useCallback((id: number) => {
+    toastTimers.current.get(id)?.forEach(h => window.clearTimeout(h));
+  }, []);
+  const releaseToast = useCallback((id: number) => dismissAfter(id, TOAST_AFTER_HOVER), [dismissAfter]);
+
   const dismissToast = useCallback((id: number) => {
+    toastsOut.current.add(id);
     setToasts(prev => {
       const target = prev.find(t => t.id === id);
       if (!target || target.out) return prev;
       return prev.map(t => (t.id === id ? { ...t, out: true } : t));
     });
-    // Cancel any pending auto-dismiss timers so the 3300 ms path can't later
+    // Cancel any pending auto-dismiss timers so that path can't later
     // re-fire on an already-dismissed toast.
     const pending = toastTimers.current.get(id);
     if (pending) {
@@ -324,6 +343,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setToasts(prev => prev.filter(t => t.id !== id));
       // Last handle for this toast has fired — release the entry.
       toastTimers.current.delete(id);
+      toastsOut.current.delete(id);
     }, 200);
     toastTimers.current.set(id, [remove]);
   }, []);
@@ -625,6 +645,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       applyState,
       pushToast,
       dismissToast,
+      holdToast,
+      releaseToast,
       ready,
       bootstrapError,
       retryBootstrap,
@@ -647,6 +669,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       applyState,
       pushToast,
       dismissToast,
+      holdToast,
+      releaseToast,
       ready,
       bootstrapError,
       retryBootstrap,

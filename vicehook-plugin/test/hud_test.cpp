@@ -314,7 +314,7 @@ TEST(a_camera_route_flies_the_camera) {
     dump("flying");
     // Saved: the player is back.
     state("pending=none\n");
-    app(300);
+    app(1500);
     CHECK(!world().player.frozen && !mouse::g_looks);
     CHECK(!has(command(R"({"action":"get_position"})"), "cam_x"));
 }
@@ -341,6 +341,7 @@ TEST(a_preview_takes_the_camera_and_flying_goes_on_after) {
     app(300);
     CHECK(world().cam.x == 900);
     command(R"({"action":"freecam_stop"})");
+    app(1500);
     CHECK(!world().player.frozen);
     state("pending=route\nstops=2\nlegs=3000\n");
     app(300);
@@ -357,6 +358,7 @@ TEST(the_menu_holds_the_camera_still_and_can_send_the_player_on_foot) {
     press(kDown, 200);
     CHECK(world().cam.y == y);
     press(kEnter);
+    app(1500);
     CHECK(!world().player.frozen);
     press(kMenu);
     app(300);

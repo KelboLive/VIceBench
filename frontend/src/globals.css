@@ -2265,10 +2265,10 @@ textarea.ini-editor:focus {
   animation: slidein 0.25s var(--ease);
   max-width: 420px;
   cursor: pointer;
-  transition: opacity 0.15s;
+  transition: background 0.15s;
 }
 
-.toast:hover { opacity: 0.8; }
+.toast:hover { background: #342850; }
 .toast.info { color: var(--accent); }
 .toast.warn { color: var(--warn); }
 .toast.error { color: var(--bad); }

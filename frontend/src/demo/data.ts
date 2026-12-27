@@ -64,7 +64,7 @@ export const CONFIG: AppConfig = {
   presentmon_exe: 'C:\\Program Files\\PresentMon\\PresentMon.exe',
   window_title_only: false,
   presentmon_template:
-    '"{exe}" --process_id {pid} --output_stdout --terminate_on_proc_exit --stop_existing_session',
+    '"{exe}" --process_id {pid} --session_name VIceBench --output_stdout --terminate_on_proc_exit --stop_existing_session',
   hitch_floor_ms: 8,
   hitch_multiplier: 2.0,
   benchmark_duration_s: 120,

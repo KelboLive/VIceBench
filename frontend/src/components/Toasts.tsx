@@ -11,8 +11,8 @@ const KIND_CLASS: Record<MessageKind, string> = {
 };
 
 /**
- * Bottom-right toast stack. Auto-dismiss (3300 ms), click- and keyboard-dismiss
- * live in the store. `Escape` dismisses a toast no matter which element inside
+ * Bottom-right toast stack. Auto-dismiss (see `toastTime`; not while the pointer
+ * or the focus is on it), click- and keyboard-dismiss live in the store. `Escape` dismisses a toast no matter which element inside
  * it has focus (the toast body, "Details", or an `action` button).
  *
  * Error toasts carry a "Details" link into the App settings error-log card:
@@ -30,7 +30,7 @@ const KIND_CLASS: Record<MessageKind, string> = {
  * stack.
  */
 export function Toasts() {
-  const { toasts, dismissToast, focusAppSettings, setTab } = useStore();
+  const { toasts, dismissToast, holdToast, releaseToast, focusAppSettings, setTab } = useStore();
   const { share } = useSharing();
   /** A message about a missing plugin always has the way to install it. */
   const actionOf = (t: (typeof toasts)[number]) => {
@@ -55,6 +55,10 @@ export function Toasts() {
           role="button"
           tabIndex={0}
           title="Click or press Enter to dismiss"
+          onMouseEnter={() => holdToast(t.id)}
+          onMouseLeave={() => releaseToast(t.id)}
+          onFocus={() => holdToast(t.id)}
+          onBlur={() => releaseToast(t.id)}
           onClick={() => dismissToast(t.id)}
           onKeyDown={e => {
             if (e.key === 'Enter' || e.key === ' ') {

@@ -637,7 +637,7 @@ impl AppConfig {
     /// and bricking the app until restart.
     pub fn sanitize(&mut self) {
         self.move_clashing_hotkeys();
-        if self.presentmon_template == metrics::OLD_PRESENTMON_TEMPLATE {
+        if metrics::OLD_PRESENTMON_TEMPLATES.contains(&self.presentmon_template.as_str()) {
             self.presentmon_template = metrics::default_presentmon_template();
         }
         self.benchmark_duration_s = clamp_secs(self.benchmark_duration_s, 1.0, 86400.0, 120.0);
@@ -792,12 +792,17 @@ mod tests {
     /// person wrote themselves is left alone.
     #[test]
     fn sanitize_replaces_the_old_presentmon_template() {
-        let mut config = AppConfig {
-            presentmon_template: metrics::OLD_PRESENTMON_TEMPLATE.to_string(),
-            ..Default::default()
-        };
-        config.sanitize();
-        assert!(config.presentmon_template.contains("--output_stdout"));
+        let mut config = AppConfig::default();
+        for old in metrics::OLD_PRESENTMON_TEMPLATES {
+            config.presentmon_template = old.to_string();
+            config.sanitize();
+            assert!(config.presentmon_template.contains("--output_stdout"));
+            assert!(
+                config
+                    .presentmon_template
+                    .contains("--session_name VIceBench")
+            );
+        }
         config.presentmon_template = "mine {out}".to_string();
         config.sanitize();
         assert_eq!(config.presentmon_template, "mine {out}");

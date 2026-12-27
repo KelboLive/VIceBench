@@ -92,6 +92,7 @@ TEST(a_camera_numbered_zero_works_and_minus_one_does_not) {
     CHECK(has(start(), "\"ok\":true"));
     CHECK(world().player.frozen);
     CHECK(has(command(R"({"action":"freecam_stop"})"), "freecam stopped"));
+    run(1500);  // held until the ground is back
     CHECK(!world().player.frozen);
     world().camHandle = -1;
     CHECK(has(start(), "didn't make a camera"));
@@ -101,7 +102,7 @@ TEST(a_camera_numbered_zero_works_and_minus_one_does_not) {
 TEST(f10_gives_the_player_back) {
     start();
     world().keys[VK_F10] = true;
-    run(32);
+    run(1500);
     CHECK(!world().player.frozen);
     CHECK(has(command(R"({"action":"freecam_set","x":1,"y":1,"z":1,"pitch":0,"yaw":0})"), "not active"));
 }
@@ -129,4 +130,24 @@ TEST(god_mode_from_the_scene_outlives_the_camera) {
     start();
     command(R"({"action":"freecam_stop"})");
     CHECK(world().args["SET_ENTITY_INVINCIBLE"][2] == 1);
+}
+
+TEST(a_flight_leaves_the_player_on_solid_ground) {
+    world().player.at = Vector3{0, 0, 40};  // jumping, or let go in the air
+    start();
+    CHECK(world().player.frozen);
+    run(4000);
+    world().loadMs = 1200;  // the ground went while the camera was away
+    command(R"({"action":"freecam_stop"})");
+    run(400);
+    CHECK(world().player.frozen);
+    run(4000);
+    CHECK(!world().player.frozen);
+    CHECK(std::fabs(world().player.at.z - 1) < 0.6f);
+    // Off again before they were let go: held for the whole flight.
+    start();
+    command(R"({"action":"freecam_stop"})");
+    start();
+    run(5000);
+    CHECK(world().player.frozen);
 }

@@ -61,6 +61,15 @@ inline State g;
 
 inline bool active() { return g.on; }
 
+// Where the player was left standing. The world loads around the camera, so the
+// ground there may be gone when it ends: they're held until it's back.
+struct Home {
+    bool wanted = false;
+    Vector3 at{};
+    float heading = 0.0f;
+};
+inline Home g_home;
+
 // ---- rotation units ---------------------------------------------------------
 // GTA V's camera natives take degrees. Whether this build's do is settled the
 // way Kerosene does it: the gameplay camera looks at the player, so whichever
@@ -209,7 +218,29 @@ inline void go(const Pose& to, ULONGLONG ms, bool cut, bool smooth = false, cons
     if (cut) g.now = to, watch(g.now);
 }
 
-inline void stop(const Entity& player) {
+// Back on their feet after a flight. Waits, so only on the command fiber.
+inline void bringHome() {
+    if (!g_home.wanted || g.on) return;
+    g_home.wanted = false;
+    const Entity player = PLAYER::PLAYER_PED_ID();
+    if (!player.valid()) return;
+    // At the wheel they're wherever the vehicle is.
+    if (!landing::usable(player) || PED::IS_PED_IN_ANY_VEHICLE(player, FALSE, FALSE, FALSE)) return landing::release(player, false);
+    Vector3 at = g_home.at;
+    const float heading = g_home.heading;
+    landing::holdUntilLoaded(player, at, &heading, landing::kExactMinMs, landing::kExactMaxMs);
+    if (g.on) return;  // off again: that one brings them back
+    // They may have been in the air when it began.
+    float ground = 0.0f, water = 0.0f;
+    if (landing::groundAt(at.x, at.y, &ground) && ground < at.z - 2.5f)
+        at.z = (landing::waterAt(at.x, at.y, ground, &water) ? water : ground) + 1.0f;
+    landing::place(player, at);
+    landing::release(player, false);
+    landing::startWatch(player, at, at.z - 8.0f, at, heading, false);
+}
+
+// `letGo`: right away, when nothing of the plugin runs after this.
+inline void stop(const Entity& player, bool letGo = false) {
     if (!g.on) return;
     CAM::SET_CAM_ACTIVE(g.cam, FALSE);
     CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE, 0);
@@ -218,7 +249,8 @@ inline void stop(const Entity& player) {
     g.on = false;
     g.cam = -1;
     if (!player.valid()) return;
-    ENTITY::FREEZE_ENTITY_POSITION(player, FALSE);
+    if (letGo) ENTITY::FREEZE_ENTITY_POSITION(player, FALSE);
+    else g_home.wanted = true;
     ENTITY::SET_ENTITY_VISIBLE(player, TRUE);
     ENTITY::SET_ENTITY_COLLISION(player, TRUE, TRUE, FALSE);
     actions::restoreInvincible(player);  // whatever the scene had set
@@ -241,6 +273,9 @@ inline bool start(const Entity& player, const Pose& from, float ease, std::strin
     CAM::SET_CAM_FOV(cam, kFov);
     CAM::SET_CAM_ACTIVE(cam, TRUE);
     CAM::RENDER_SCRIPT_CAMS(TRUE, FALSE, 0, TRUE, FALSE, 0);
+    // One flight right after another: they haven't been brought back yet.
+    if (!g_home.wanted) g_home = Home{false, ENTITY::GET_ENTITY_COORDS(player, FALSE), ENTITY::GET_ENTITY_HEADING(player)};
+    g_home.wanted = false;
     ENTITY::FREEZE_ENTITY_POSITION(player, TRUE);
     ENTITY::SET_ENTITY_VISIBLE(player, FALSE);
     ENTITY::SET_ENTITY_COLLISION(player, FALSE, FALSE, FALSE);

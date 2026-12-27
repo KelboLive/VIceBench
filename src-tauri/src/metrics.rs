@@ -384,6 +384,9 @@ pub struct Monitor {
     /// forever. Cleared when the target process detaches, so the next attach
     /// gets its own restart.
     presentmon_restart_used: bool,
+    /// How often another session of its name was in the way. See
+    /// [`Self::handle_presentmon_death`].
+    presentmon_name_taken: u8,
     /// When PresentMon last reported a frame, or started.
     presentmon_heard_at: std::time::Instant,
     /// Whether this start of it reported any.
@@ -447,6 +450,7 @@ impl Monitor {
             caption_marker: caption_marker.into(),
             presentmon_recovery: None,
             presentmon_restart_used: false,
+            presentmon_name_taken: 0,
             presentmon_heard_at: std::time::Instant::now(),
             presentmon_has_frames: false,
             frames_missed: 0,
@@ -691,6 +695,7 @@ impl Monitor {
             self.frame_source = None;
             self.presentmon_start_logged = false;
             self.presentmon_restart_used = false;
+            self.presentmon_name_taken = 0;
             self.presentmon_disabled_for_run = false;
             // The caption source is gone with the process; its last title and
             // any stale-handle latch must not leak into the next attach.
@@ -885,6 +890,19 @@ impl Monitor {
                 "metrics",
                 format!("PresentMon exited. It said: {why}"),
             );
+            // One left over from before still had the name. It's stopped by now,
+            // and nothing was measured yet: no news for anybody.
+            if why.contains("--session_name")
+                && self.presentmon_name_taken < 3
+                && let Some(exe) = self.presentmon_exe.clone()
+                && let Ok(session) =
+                    PresentMonSession::start(&exe, &self.presentmon_command_template, pid)
+            {
+                self.presentmon_name_taken += 1;
+                self.frame_source = Some(FrameSource::PresentMon(session));
+                self.heard_from_presentmon();
+                return;
+            }
         }
         let restart_result = if self.presentmon_restart_used {
             None
@@ -958,13 +976,19 @@ fn stamp_batch_times(frame_times_ms: &[f64], latest_t_ms: u64) -> Vec<u64> {
 pub fn default_presentmon_template() -> String {
     // PresentMon 2.x's console build. If you're on PresentMon 1.x, change
     // this to the older single-dash flags (see App Settings' help text).
-    r#""{exe}" --process_id {pid} --output_stdout --terminate_on_proc_exit --stop_existing_session"#
+    // Other tools use PresentMon too. Under its usual name, each of them stops
+    // the one before.
+    r#""{exe}" --process_id {pid} --session_name VIceBench --output_stdout --terminate_on_proc_exit --stop_existing_session"#
         .to_string()
 }
 
-/// The template before [`default_presentmon_template`]'s, which saved settings
-/// still carry. Nothing it captures can be read while the game runs.
-pub(crate) const OLD_PRESENTMON_TEMPLATE: &str = r#""{exe}" --process_id {pid} --output_file "{out}" --terminate_on_proc_exit --stop_existing_session"#;
+/// The templates before [`default_presentmon_template`]'s, which saved settings
+/// still carry. Nothing the first captures can be read while the game runs, and
+/// the second has the name every other tool uses.
+pub(crate) const OLD_PRESENTMON_TEMPLATES: [&str; 2] = [
+    r#""{exe}" --process_id {pid} --output_file "{out}" --terminate_on_proc_exit --stop_existing_session"#,
+    r#""{exe}" --process_id {pid} --output_stdout --terminate_on_proc_exit --stop_existing_session"#,
+];
 
 #[cfg(test)]
 mod tests {

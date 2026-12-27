@@ -40,6 +40,8 @@ The layers release. Darner is built in, VODKA Continued takes over from VODKA, a
   the drive carries on, where it used to end with him sitting there. Getting out yourself still ends it.
 - **A new flight gets ready behind a screen.** The player is taken to every point first, to measure the ground, which
   looked like a glitch. The screen says what's going on and how far along it is.
+- **Messages stay long enough to read.** How long depends on their length, warnings and errors stay longer, and one the
+  pointer is on doesn't go away. The same in the game.
 - **VIceBench does less during a run**: fewer looks at what's running, and nothing is sent again that didn't change.
 - **A long history opens faster**, and a finished run no longer has all the others read again.
 - **The guides are rewritten**: a short README, and one page for how everything works.
@@ -48,6 +50,9 @@ The layers release. Darner is built in, VODKA Continued takes over from VODKA, a
 
 - **Try it now drives the route when ViceHook runs copies of the plugins.** Opening the in-game menu made Windows load a
   second copy of the plugin, which ended the drive as the menu closed. Only one runs now, whoever loads it.
+- **A flight ends with your feet on the ground.** The game drops the ground under the player while the camera is far away,
+  so they fell when it ended. They're held until it's back.
+- **Other tools no longer stop the frame timing.** VIceBench's PresentMon had the name that all of them use by default.
 - **Settings, scenes and results are saved on every PC.** Installed in Program Files, VIceBench could save nothing with a
   normal Windows account. It uses your own app data folder then, and brings along what an older version left.
 - **Both plugins work from a folder with any name**, also in other alphabets and with very long paths.

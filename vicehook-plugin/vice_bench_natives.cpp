@@ -64,12 +64,18 @@ HMODULE g_module = nullptr;
 // pass/fail feedback for an action the player just took. GetTickCount64 (not a
 // game native) times the fade-out -- it's wall-clock, not game-paused-aware,
 // but a few seconds' drift while the pause menu is open doesn't matter here.
-constexpr ULONGLONG kToastDurationMs = 3000;
+// Long enough to read while playing.
+constexpr ULONGLONG kToastLeastMs = 3500, kToastMostMs = 9000;
 constexpr size_t kMaxToasts = 4;  // oldest drops off first if they stack up
-std::vector<std::pair<std::string, ULONGLONG>> g_toasts;  // (text, expiresAtMs)
+struct Toast {
+    std::string text;
+    ULONGLONG until, since;
+};
+std::vector<Toast> g_toasts;
 
 void pushToast(const std::string& text) {
-    g_toasts.emplace_back(text, GetTickCount64() + kToastDurationMs);
+    const ULONGLONG now = GetTickCount64();
+    g_toasts.push_back({text, now + std::clamp<ULONGLONG>(2000 + text.size() * 65, kToastLeastMs, kToastMostMs), now});
     if (g_toasts.size() > kMaxToasts) {
         g_toasts.erase(g_toasts.begin());
     }
@@ -82,22 +88,22 @@ void drawToasts() {
     // leaving a gap where an expired line used to be.
     g_toasts.erase(
         std::remove_if(g_toasts.begin(), g_toasts.end(),
-                        [now](const auto& t) { return t.second <= now; }),
+                        [now](const auto& t) { return t.until <= now; }),
         g_toasts.end());
     float y = 72;
     for (const auto& toast : g_toasts) {
         if (draw::ready()) {
             draw::loadFonts();
             // Drops in, and fades at the end.
-            const float left = static_cast<float>(toast.second - now), age = static_cast<float>(kToastDurationMs) - left;
+            const float left = static_cast<float>(toast.until - now), age = static_cast<float>(now - toast.since);
             const float in = std::clamp(age / 160.0f, 0.0f, 1.0f), at = y - 14 * (1 - in) * (1 - in);
             draw::g_alpha = std::min(in, std::clamp(left / 260.0f, 0.0f, 1.0f));
             draw::picture("toast", draw::g_wide / 2 - 320, at - 28, 640, 56);
-            draw::text(draw::fit(toast.first, 580, 18), draw::g_wide / 2, at, 18, draw::kWhite, draw::Weight::Medium, draw::kCentre);
+            draw::text(draw::fit(toast.text, 580, 18), draw::g_wide / 2, at, 18, draw::kWhite, draw::Weight::Medium, draw::kCentre);
             draw::g_alpha = 1.0f;
         } else {
             // The app hasn't put the HUD's pictures here: plain text.
-            drawText(toast.first.c_str(), 0.5f, y / draw::kHigh, 0.022f, 0xFFFFFFFFu, 1);
+            drawText(toast.text.c_str(), 0.5f, y / draw::kHigh, 0.022f, 0xFFFFFFFFu, 1);
         }
         y += 64;
     }
@@ -562,6 +568,7 @@ void commandMain() {
             hud::jobs.pop_front();
             job();
         }
+        freecam::bringHome();
         if (landing::watch()) pushToast("The ground there wouldn't hold you, so you're back where you were");
         if (const ULONGLONG now = GetTickCount64(); now >= nextCheck) {
             nextCheck = now + kCommandCheckMs;
@@ -618,7 +625,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         // otherwise strand the player ped frozen, invisible and
         // non-collidable with no F10 handler left around to recover it.
         if (reserved == nullptr && freecam::active()) {
-            freecam::stop(PLAYER::PLAYER_PED_ID());
+            freecam::stop(PLAYER::PLAYER_PED_ID(), true);
         }
         // The game's drive and walk tasks outlive this plugin: hand over control.
         if (reserved == nullptr) autodrive::end("plugin unloaded");
