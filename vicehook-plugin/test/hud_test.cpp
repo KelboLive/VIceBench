@@ -64,6 +64,8 @@ TEST(the_menu_opens_and_closes) {
     CHECK(shown("Record a walkthrough") && shown("Build a camera route") && shown("Orbit this spot"));
     CHECK(world().blockedKeyboard);
     run(300);
+    CHECK(shown("You're at "));
+    dump("menu-create");
     press(kEsc);
     run(120);  // it fades out
     CHECK(!shown("Record a walkthrough"));
@@ -105,6 +107,7 @@ TEST(an_orbit_can_be_saved_as_a_scene) {
     app(300);
     CHECK(shown("Save orbit as a scene") && shown("Preview orbit") && shown("Discard orbit"));
     CHECK(shown("Orbit, not saved") && shown("0:38.50") && shown("12 stops"));
+    CHECK(!shown("You're at "));
     dump("menu-orbit");
     press(kEnter);  // the first row now, not the one Orbit was on
     app(500);
@@ -162,6 +165,7 @@ TEST(going_to_a_place_lands_there_and_tells_the_app) {
     press(kMenu);
     press('E');
     CHECK(shown("Go to a place") && shown("3 places"));
+    CHECK(shown("Plan a route") && shown("Set camera route start"));
     dump("menu-travel");
     press(kEnter);
     CHECK(shown("Type to search 3 places") && shown("Confirmed"));
@@ -189,15 +193,15 @@ TEST(places_filter_by_region_and_zoom) {
 
 TEST(driving_to_the_picked_place) {
     start();
-    press(kMenu), press('E'), press(kDown);
+    press(kMenu), press('E'), press(kDown), press(kDown);
     press(kEnter);
     CHECK(shown("Pick a place first"));
-    press(kUp), press(kEnter), press(kEnter);
+    press(kUp), press(kUp), press(kEnter), press(kEnter);
     app(3000);
     world().inCar = true;
     world().car.at = {0, 0, 0.5f, 0};
     press(kMenu);
-    press(kDown);
+    press(kDown), press(kDown);
     CHECK(shown("Vice Regal Hotel"));
     press(kEnter);
     CHECK(world().drive.on && world().drive.to.x == 600);
@@ -239,7 +243,7 @@ TEST(an_app_that_was_closed_is_noticed) {
     run(5000);
     CHECK(!shown("Camera route, not saved"));
     press(kMenu), press(kDown), press(kEnter);
-    CHECK(shown("Open VIceBench to record"));
+    CHECK(shown("VIceBench isn't connected"));
 }
 
 TEST(a_state_file_from_yesterday_is_not_an_open_app) {
@@ -247,7 +251,7 @@ TEST(a_state_file_from_yesterday_is_not_an_open_app) {
     state("recording=1\n");
     run(400);
     press(kMenu), press(kDown), press(kEnter);
-    CHECK(shown("Open VIceBench to record"));
+    CHECK(shown("VIceBench isn't connected"));
 }
 
 TEST(it_still_works_under_an_older_vicehook) {
@@ -263,7 +267,7 @@ TEST(setup_says_how_to_change_what_it_spawns) {
     start();
     press(kMenu);
     press('Q');  // round to the last tab
-    CHECK(shown("Spawn vehicle") && shown("Change") && shown("All"));
+    CHECK(shown("Spawn a vehicle") && shown("Change") && shown("All"));
     CHECK(shown("Tempesta"));
     press(kRight);
     CHECK(shown("Stockade"));
@@ -656,7 +660,7 @@ TEST(a_drive_is_planned_and_saved_from_the_menu) {
 TEST(points_are_moved_added_between_and_taken_away) {
     planner();
     clickOn("Walk", 0);
-    CHECK(shown("Pace") && !shown("Vehicle"));
+    CHECK(shown("Speed") && !shown("Vehicle"));
     put(900, 300);
     put(1300, 300);
     CHECK(pictures("point") == 0);

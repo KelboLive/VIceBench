@@ -195,7 +195,7 @@ pub(crate) struct Bridge {
     orbit: bool,
     /// Where the pending scene was begun.
     began: Option<Spot>,
-    /// Save start point, waiting for the next camera route.
+    /// Set camera route start, waiting for the next camera route.
     start_point: Option<Spot>,
     /// The last mapped place the player was sent to, and where they landed.
     place: Option<(String, Spot)>,
