@@ -36,6 +36,10 @@ The layers release. Darner is built in, VODKA Continued takes over from VODKA, a
   and **Plan a route** is under Travel as well. **Save start point** is now **Set camera route start**: it never
   applied to other scenes, as it used to say. An orbit's pace, the vehicle, weapon and camera tilt have
   plainer names, and the menu says when it isn't connected to VIceBench. Its mouse pointer is about as large as Windows' own.
+- **Motorcycles finish their routes.** The rider holds on in a crash. If he's thrown off anyway, he's put back on and
+  the drive carries on, where it used to end with him sitting there. Getting out yourself still ends it.
+- **A new flight gets ready behind a screen.** The player is taken to every point first, to measure the ground, which
+  looked like a glitch. The screen says what's going on and how far along it is.
 - **VIceBench does less during a run**: fewer looks at what's running, and nothing is sent again that didn't change.
 - **A long history opens faster**, and a finished run no longer has all the others read again.
 - **The guides are rewritten**: a short README, and one page for how everything works.

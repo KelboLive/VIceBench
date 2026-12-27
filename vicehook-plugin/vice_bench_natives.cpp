@@ -31,6 +31,7 @@
 #include "files.h"
 #include "auto_drive.h"
 #include "auto_walk.h"
+#include "curtain.h"
 #include "freecam.h"
 #include "hud.h"
 #include "landing.h"
@@ -454,7 +455,9 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         const float reach = std::min(numberIn(json, "reach"), 200.0f);
         autodrive::end("teleported away");
         autowalk::end("teleported away");
+        curtain::measuring(static_cast<int>(numberIn(json, "step")), static_cast<int>(numberIn(json, "steps")));
         const landing::Result there = landing::land(player, Vector3{x, y, 0.0f}, true, nullptr, false);
+        curtain::measured(there.ok);
         if (!there.ok) {
             writeResult(resultPath, false, there.message);
             return;
@@ -482,6 +485,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         }
         std::string why;
         const bool ok = freecam::start(player, from, numberIn(json, "ease", freecam::kEase), why);
+        curtain::lift();
         writeResult(resultPath, ok, ok ? "freecam started" : why);
     } else if (action == "freecam_set") {
         if (!freecam::active()) {
@@ -530,6 +534,7 @@ void uiMain() {
             pushToast("The game didn't take that weather");
         }
         hud::tick();
+        curtain::tick();
         drawToasts();  // over the menu
         fly::tick(hud::m.view != hud::View::Closed);
         freecam::tick();

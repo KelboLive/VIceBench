@@ -274,12 +274,14 @@ pub fn survey_ground(
     at: (f32, f32),
     way: (f32, f32),
     reach: f32,
+    (step, steps): (usize, usize),
 ) -> Result<Surface> {
     let value = send_command(
         plugin_dir,
         &json!({
             "action": "survey_ground", "x": at.0, "y": at.1,
             "dx": way.0, "dy": way.1, "reach": reach,
+            "step": step, "steps": steps,
         }),
         GROUND_TELEPORT_TIMEOUT,
     )?;

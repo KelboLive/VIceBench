@@ -800,3 +800,17 @@ TEST(a_weather_the_game_wont_have_is_said) {
     CHECK(has(command(R"({"action":"set_weather","name":"am_rain","frozen":true})"), "weather set"));
     CHECK(world().sky == weather::joaat("am_rain"));
 }
+
+TEST(measuring_a_flight_is_covered) {
+    start();
+    command(R"({"action":"survey_ground","x":600,"y":0,"dx":1,"dy":0,"reach":60,"step":2,"steps":9})");
+    run(200);
+    CHECK(shown("Getting your flight ready") && shown("Point 2 of 9"));
+    dump("measuring");
+    run(4000);
+    CHECK(!shown("Getting your flight ready"));  // nothing came after it
+    // One that doesn't say how far along it is isn't for a flight.
+    command(R"({"action":"survey_ground","x":600,"y":0,"dx":1,"dy":0,"reach":60})");
+    run(200);
+    CHECK(!shown("Getting your flight ready"));
+}

@@ -181,6 +181,38 @@ TEST(a_wedged_car_is_put_back_on_the_road) {
     CHECK(std::fabs(world().car.at.y) < 1);
 }
 
+TEST(a_rider_who_is_thrown_off_gets_back_on) {
+    sitInCar();
+    command(R"({"action":"drive_route","path":"0,0,0 400,0,0 800,0,0","speed":25,"driving_style":786468})");
+    CHECK(world().args["SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE"].back() == 1);
+    run(5000);
+    world().inCar = false;
+    world().car.speed = 0;
+    world().drive.on = false;
+    run(1000);
+    CHECK(!world().inCar);  // a moment to land
+    CHECK(has(command(R"({"action":"get_drive"})"), "\"active\":true"));
+    run(1500);
+    CHECK(world().inCar);
+    CHECK(world().drive.on);
+    run(60000);
+    CHECK(has(command(R"({"action":"get_drive"})"), "\"status\":\"arrived\""));
+    CHECK(world().args["SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE"].back() == 0);
+}
+
+TEST(getting_out_ends_the_drive) {
+    sitInCar();
+    command(R"({"action":"drive_route","path":"0,0,0 400,0,0 800,0,0","speed":25})");
+    run(3000);
+    world().keys['F'] = true;
+    run(200);
+    world().keys['F'] = false;
+    world().inCar = false;
+    run(3000);
+    CHECK(!world().inCar);
+    CHECK(has(command(R"({"action":"get_drive"})"), "you left the driver's seat"));
+}
+
 TEST(a_route_needs_points_and_a_car) {
     CHECK(has(command(R"({"action":"drive_route","path":"0,0,0 400,0,0"})"), "get in a vehicle"));
     sitInCar();

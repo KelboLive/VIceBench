@@ -64,6 +64,11 @@ constexpr ULONGLONG kStuckMs = 30000;  // red lights and queues are long; the ta
 constexpr ULONGLONG kStoppingMs = 4000;
 constexpr ULONGLONG kStuckHurriedMs = 5000;  // nothing to wait for when it doesn't stop at lights
 constexpr int kMaxRetries = 5, kMaxHurriedRetries = 20;
+// Thrown off, or out of the windscreen: back on after a moment, or once they
+// stopped tumbling.
+constexpr ULONGLONG kThrownMs = 1500, kTumblingMs = 8000;
+constexpr ULONGLONG kGotOutMs = 3000;  // the key for getting out was pressed this recently
+constexpr int kMaxFalls = 8;           // since the last point of the route
 // On a route:
 constexpr float kAheadSeconds = 2.5f, kAheadMin = 45.0f, kAheadMax = 140.0f;  // when the next point takes over
 constexpr float kLost = 150.0f;            // passed a point by less than this still counts as driven through
@@ -84,6 +89,8 @@ struct State {
     bool chased = false;
     ULONGLONG since = 0, next = 0, stillSince = 0, stopBy = 0;
     int retries = 0;
+    ULONGLONG offSince = 0, outKey = 0;  // out of the seat; asked to get out
+    int falls = 0;
     std::vector<Vector3> route;  // empty when it's going to one place
     size_t leg = 0;              // which of them `target` is
     bool loop = false, onRoad = false;
@@ -179,6 +186,11 @@ inline float cruise() {
     return g.slow ? std::min(speed, kSlowSpeed) : speed;
 }
 
+// 1: never knocked off, 0: as usual (Kerosene's Never Fall Off Bike).
+inline void holdOn(const Entity& player, bool on) {
+    if (player.valid() && nativeExists(0xE4B883B7859ACA96ull)) PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(player, on ? 1 : 0);
+}
+
 inline void giveTask(const Entity& player) {
     PED::SET_DRIVER_ABILITY(player, 1.0f);
     PED::SET_DRIVER_AGGRESSIVENESS(player, aggressionOf(styleNow()));
@@ -216,6 +228,7 @@ inline void nextLeg(const Entity& player, const Vector3& at, float speed) {
         aimAt((g.leg + 1) % g.route.size(), at);
         if (!through(at, speed)) break;
     }
+    g.falls = 0;
     giveTask(player);
 }
 
@@ -230,6 +243,29 @@ inline bool freeCar(const Vector3& at) {
     return true;
 }
 
+inline void end(const char* why);
+
+// Out of the seat without having asked for it. Puts the vehicle back on its
+// wheels and the player back on it; tick() goes on once they sit.
+inline void backOn(const Entity& player, ULONGLONG now) {
+    if (g.offSince == 0) g.offSince = now;
+    const ULONGLONG off = now - g.offSince;
+    if (off < kThrownMs || (off < kTumblingMs && PED::IS_PED_RAGDOLL(player))) return;
+    if (ENTITY::IS_ENTITY_DEAD(g.vehicle)) return end("the vehicle is wrecked");
+    if (++g.falls > kMaxFalls) return end("you kept falling off");
+    const Vector3 at = ENTITY::GET_ENTITY_COORDS(g.vehicle, FALSE);
+    if (!freeCar(at)) {
+        landing::place(g.vehicle, Vector3{at.x, at.y, at.z + 0.5f});
+        ENTITY::SET_ENTITY_HEADING(g.vehicle, ENTITY::GET_ENTITY_HEADING(g.vehicle));  // upright, too
+    }
+    if (nativeExists(0xFE1F80AD8D9CCCDAull)) VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(g.vehicle, TRUE, 0, FALSE);
+    VEHICLE::SET_VEHICLE_FIXED(g.vehicle);
+    VEHICLE::SET_VEHICLE_FORWARD_SPEED(g.vehicle, 0.0f, FALSE);
+    VEHICLE::SET_VEHICLE_ENGINE_ON(g.vehicle, TRUE, TRUE, FALSE);
+    PED::SET_PED_INTO_VEHICLE(player, g.vehicle, -1);
+    g.offSince = now;  // not seated by the next check: again after a while
+}
+
 inline void end(const char* why) {
     if (!active()) return;
     g.phase = Phase::Off;
@@ -237,6 +273,7 @@ inline void end(const char* why) {
     const Entity player = PLAYER::PLAYER_PED_ID();
     // Not _IMMEDIATELY: that would pull the player out of the seat.
     if (player.valid()) TASK::CLEAR_PED_TASKS(player, FALSE, FALSE);
+    holdOn(player, false);
     g.vehicle = Entity{};
     g.route.clear();
 }
@@ -271,8 +308,8 @@ inline bool start(const Entity& player, const Vector3& to, float speed, int styl
     g.slow = false;
     g.evade = evade;
     g.chased = false;
-    g.retries = 0;
-    g.stillSince = 0;
+    g.retries = g.falls = 0;
+    g.stillSince = g.offSince = g.outKey = 0;
     g.since = GetTickCount64();
     g.next = 0;
     if (std::min(flat(at, g.dest), flat(at, g.target)) < g.stopRange) {
@@ -283,6 +320,7 @@ inline bool start(const Entity& player, const Vector3& to, float speed, int styl
     }
     g.phase = Phase::Driving;
     g.last = "driving";
+    holdOn(player, true);
     giveTask(player);
     return true;
 }
@@ -299,6 +337,7 @@ inline bool startRoute(const Entity& player, std::vector<Vector3> route, float s
     g.vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
     g.phase = Phase::Driving;
     g.last = "driving";
+    holdOn(player, true);
     g.route = std::move(route);
     g.loop = loop && g.route.size() > 1;
     aimAt(0, at);
@@ -308,20 +347,31 @@ inline bool startRoute(const Entity& player, std::vector<Vector3> route, float s
     return true;
 }
 
+inline bool readPad(VhPad& pad) {
+    using GetPad = BOOL (*)(VhPad*);
+    static const auto getPad = reinterpret_cast<GetPad>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "getPadState")));  // ViceHook 0.6.0+
+    return getPad && getPad(&pad);
+}
+
 // W A S D, Space, the left stick or a trigger: the person wants the wheel.
 inline bool playerSteering() {
     constexpr int kKeys[] = {'W', 'A', 'S', 'D', VK_SPACE};
     for (const int key : kKeys) {
         if (GetAsyncKeyState(key) & 0x8000) return true;
     }
-    using GetPad = BOOL (*)(VhPad*);
-    static const auto getPad = reinterpret_cast<GetPad>(
-        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "getPadState")));  // ViceHook 0.6.0+
     VhPad pad{};
-    if (!getPad || !getPad(&pad)) return false;
+    if (!readPad(pad)) return false;
     constexpr int kStick = 16000, kTrigger = 60;  // well past a resting thumb
     return std::abs(static_cast<int>(pad.thumbLX)) > kStick || std::abs(static_cast<int>(pad.thumbLY)) > kStick ||
            pad.leftTrigger > kTrigger || pad.rightTrigger > kTrigger;
+}
+
+// F, Enter or Y: they're getting out themselves.
+inline bool playerGettingOut() {
+    if ((GetAsyncKeyState('F') | GetAsyncKeyState(VK_RETURN)) & 0x8000) return true;
+    VhPad pad{};
+    return readPad(pad) && (pad.buttons & 0x8000) != 0;
 }
 
 // Once a frame. `inputOurs` is true while something else owns the keyboard
@@ -330,13 +380,24 @@ inline void tick(bool inputOurs = false) {
     if (!active()) return;
     const ULONGLONG now = GetTickCount64();
     if (!inputOurs && now - g.since > kGraceMs && playerSteering()) return end("you took the wheel");
+    if (!inputOurs && playerGettingOut()) g.outKey = now;
     if (now < g.next) return;
     g.next = now + (g.phase == Phase::Driving ? kCheckMs : 100);
 
     const Entity player = PLAYER::PLAYER_PED_ID();
     if (!player.valid() || PED::IS_PED_DEAD_OR_DYING(player, TRUE)) return end("you died");
-    if (!ENTITY::DOES_ENTITY_EXIST(g.vehicle) || VEHICLE::GET_PED_IN_VEHICLE_SEAT(g.vehicle, -1) != player) {
-        return end("you left the driver's seat");
+    if (!ENTITY::DOES_ENTITY_EXIST(g.vehicle)) return end("the vehicle is gone");
+    if (VEHICLE::GET_PED_IN_VEHICLE_SEAT(g.vehicle, -1) != player) {
+        const bool asked = g.outKey != 0 && now - g.outKey < kGotOutMs;
+        if (asked || g.phase == Phase::Stopping || PED::IS_PED_IN_ANY_VEHICLE(player, FALSE, FALSE, FALSE))
+            return end("you left the driver's seat");
+        return backOn(player, now);
+    }
+    if (g.offSince != 0) {
+        g.offSince = g.stillSince = 0;
+        g.nearestAt = now;
+        holdOn(player, true);
+        giveTask(player);
     }
     const float speed = ENTITY::GET_ENTITY_SPEED(g.vehicle);
 
