@@ -42,7 +42,7 @@ pub struct GameHit {
 ///    root itself, one level up, or one level down), then the folders beside
 ///    VIceBench itself (the common "dropped it next to the benchmark" case).
 /// 2. **The two larp layers** — the title runs in-process into `larp.exe`,
-///    whose `bin\` copy IS the layer's root marker, so the game is found
+///    whose copy in `bin\`, or in a native build's own folder, IS the layer's root marker, so the game is found
 ///    exactly when the layer root is found; no separate search is needed.
 ///
 /// `None` when nothing is found — the onboarding step stays open and manual
@@ -57,15 +57,12 @@ pub fn scan(config: &AppConfig) -> Option<GameHit> {
     // the launcher's own config points at, which needs the deeper scan below.
     if descriptor.launch.script.is_some() {
         let root = config.root_for(runner)?;
-        let exe = root.join(contracts::BIN_DIR).join(descriptor.target_exe);
-        if exe.is_file() {
-            return Some(GameHit {
-                exe_path: exe,
-                game_dir: root.to_path_buf(),
-                source: SOURCE_LAYER_ROOT,
-            });
-        }
-        None
+        let exe = runner.program_dir(root)?.join(descriptor.target_exe);
+        Some(GameHit {
+            exe_path: exe,
+            game_dir: root.to_path_buf(),
+            source: SOURCE_LAYER_ROOT,
+        })
     } else {
         find_title(config, runner)
     }

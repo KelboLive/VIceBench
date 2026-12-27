@@ -15,6 +15,8 @@ pub struct LayerFiles {
     pub layer: Option<LayerId>,
     /// Its folder, if that's known.
     pub root: Option<String>,
+    /// Whether it's a native build ([`LayerId::is_native`]).
+    pub native: bool,
     /// What isn't there, as somebody would look for it.
     pub missing: Vec<String>,
 }
@@ -26,6 +28,9 @@ pub fn check(config: &AppConfig) -> LayerFiles {
     LayerFiles {
         layer,
         root: root.map(|root| root.display().to_string()),
+        native: layer
+            .zip(root)
+            .is_some_and(|(layer, root)| layer.is_native(root)),
         missing: match (layer, root) {
             (Some(layer), Some(root)) => missing(layer, root),
             _ => Vec::new(),
@@ -61,6 +66,7 @@ fn missing(layer: LayerId, root: &Path) -> Vec<String> {
             .iter()
             .fold(root.to_path_buf(), |p, part| p.join(part))
             .is_file()
+        && !(layer.is_native(root) && root.join(contracts::NATIVE_LAUNCH_SCRIPT).is_file())
     {
         missing.push(script.join("/"));
     }
@@ -157,5 +163,22 @@ mod tests {
         let city = of(LayerId::LARP_CITY);
         assert_eq!(city.len(), 1);
         assert!(city[0].contains("without"), "{city:?}");
+    }
+
+    #[test]
+    fn a_native_build_is_complete_without_bin() {
+        let dir = tempfile::tempdir().unwrap();
+        put(
+            dir.path(),
+            &[
+                contracts::LARP_EXE,
+                "larp_runtime.dll",
+                contracts::NATIVE_LAUNCH_SCRIPT,
+            ],
+        );
+        assert!(missing(LayerId::LARP_CITY, dir.path()).is_empty());
+        put(dir.path(), &[contracts::LMB_LAUNCHER_EXE]);
+        assert!(missing(LayerId::LARP_MORE_BETTER, dir.path()).is_empty());
+        assert_eq!(missing(LayerId::LARP_CITY, dir.path()).len(), 1);
     }
 }

@@ -45,6 +45,12 @@ If yours isn't found, choose its folder under **App settings → Game and plugin
 
 - **VODKA Continued** carries on VODKA, which was shut down. It goes over the same folder with names of
   its own, and VIceBench takes either. The folder, scenes and runs you had under VODKA carry on.
+- **Native builds.** Some layers now convert the game into a program of their own, in the install folder, where
+  they used to run it from `bin`. larp-more-better does since 0.9. VIceBench finds both kinds, for any layer. After
+  an update to a native build the plugins have to be installed again, because it doesn't read the old folder;
+  VIceBench asks you to. Give the two different names under **Build**: they aren't the same thing to measure.
+  A native build loads what's in its `mods` folder by itself. It can't start with Kerosene's `xinput1_4.dll`
+  beside its program, so VIceBench leaves that out there and renames one it finds to `xinput1_4.dll.off`.
 - **Darner** goes in the game's own folder, the one with `shaders.rpf` in it. It has no launcher, so
   VIceBench starts it as a double-click would. If you start it some other way, do that once while VIceBench
   is open: it remembers how. Things you set for one window only, like `DARNER_UPSCALER`, aren't remembered,
@@ -373,7 +379,7 @@ Only `id`, `display_name` and `target_exe` have to be there.
 | `target_exe` | The program that runs the game |
 | `caption_marker` | What comes before the frame rate in the window title. Empty: it doesn't show one |
 | `install_folders`, `local_appdata_folders` | Where to look for it |
-| `marker` | The files that tell it's this layer |
+| `marker` | The files that tell it's this layer. Its program can be in `bin` here and in the folder itself in a native build |
 | `launch` | How to start it |
 | `registry_repo`, `registry_ref`, `registry_host` | Where its list of settings is published, if it has one |
 | `settings_layout` | Where `settings.ini` is: `generic` (in the layer's folder), `launcher_config_json`, `title_id_scan` or `bundled_or_local_appdata` |

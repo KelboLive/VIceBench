@@ -97,6 +97,12 @@ pub(crate) mod contracts {
     pub const LMB_LAUNCHER_EXE: &str = "larp-launcher.exe";
     /// The `bin\` subfolder both larp layers run their executable from.
     pub const BIN_DIR: &str = "bin";
+    /// What a native build has beside its program: the record of how the game was
+    /// converted, or the runtime the converted game runs on. Either one tells it
+    /// from a program that's only passing through a folder.
+    pub const NATIVE_BUILD_SIGNS: &[&str] = &["larp-manifest.json", "larp_runtime.dll"];
+    /// The script a native build is started with, written when it's converted.
+    pub const NATIVE_LAUNCH_SCRIPT: &str = "launch-larp.ps1";
     /// What larp-more-better calls [`LARP_EXE`] in the builds it ships for
     /// particular processors. Its launcher picks one of them to run.
     pub const LARP_EXE_VARIANTS: &[&str] = &["larp-znver5.exe", "larp-alderlake.exe"];
@@ -670,21 +676,45 @@ impl LayerId {
     /// the descriptor's [`MarkerSpec`]: every `required` path must exist, at
     /// least one `any_of` path must exist when the list is non-empty, and no
     /// `forbidden` path may exist.
+    ///
+    /// In a native build the program is in the folder itself and not in its `bin`
+    /// (see [`Self::is_native`]), which counts as well.
     pub fn has_root_marker(self, dir: &Path) -> bool {
         let marker = &self.descriptor().marker;
-        marker
-            .required
-            .iter()
-            .all(|path| join_segments(dir, path).is_file())
-            && (marker.any_of.is_empty()
-                || marker
-                    .any_of
-                    .iter()
-                    .any(|path| join_segments(dir, path).is_file()))
+        let in_bin = [contracts::BIN_DIR, self.default_target_exe()];
+        marker.required.iter().all(|path| {
+            join_segments(dir, path).is_file() || (**path == in_bin && self.is_native(dir))
+        }) && (marker.any_of.is_empty()
+            || marker
+                .any_of
+                .iter()
+                .any(|path| join_segments(dir, path).is_file()))
             && marker
                 .forbidden
                 .iter()
                 .all(|path| !join_segments(dir, path).is_file())
+    }
+
+    /// Whether the install at `root` is a native build: the game itself converted
+    /// into the layer's program, in the install folder. Before that, the program
+    /// was the layer alone, in `bin`, and loaded the game from its own folder.
+    /// Any layer can move to it, and an install that did can still have the old
+    /// program in `bin`, which nothing starts anymore.
+    pub fn is_native(self, root: &Path) -> bool {
+        root.join(self.default_target_exe()).is_file()
+            && contracts::NATIVE_BUILD_SIGNS
+                .iter()
+                .any(|sign| root.join(sign).is_file())
+    }
+
+    /// The folder this layer's own program runs from, in the install at `root`.
+    pub fn program_dir(self, root: &Path) -> Option<PathBuf> {
+        if self.is_native(root) {
+            return Some(root.to_path_buf());
+        }
+        [root.join(contracts::BIN_DIR), root.to_path_buf()]
+            .into_iter()
+            .find(|dir| dir.join(self.default_target_exe()).is_file())
     }
 
     /// Where this layer's launcher keeps its config: in the install folder, or
@@ -1356,6 +1386,45 @@ mod tests {
         assert_ne!(lists[0], lists[1]);
         assert_ne!(lists[0], lists[2]);
         assert_ne!(lists[1], lists[2]);
+    }
+
+    /// A native build has its program in the install folder. It's found without a
+    /// `bin`, and with an old one that's still there.
+    #[test]
+    fn a_native_build_is_found_by_its_own_program() {
+        for old_program_too in [false, true] {
+            let root = TempRoot::new("native");
+            let dir = root.path();
+            std::fs::write(dir.join(contracts::LARP_EXE), b"").unwrap();
+            // Any program called that, in Downloads for one.
+            assert!(!LayerId::LARP_CITY.has_root_marker(dir));
+            std::fs::write(dir.join("larp-manifest.json"), b"").unwrap();
+            if old_program_too {
+                write_larp_exe(dir);
+            }
+            assert!(LayerId::LARP_CITY.has_root_marker(dir));
+            assert!(!LayerId::LARP_MORE_BETTER.has_root_marker(dir));
+            std::fs::write(dir.join(contracts::LMB_LAUNCHER_EXE), b"").unwrap();
+            assert!(!LayerId::LARP_CITY.has_root_marker(dir));
+            assert!(LayerId::LARP_MORE_BETTER.has_root_marker(dir));
+            assert!(LayerId::LARP_MORE_BETTER.is_native(dir));
+            assert_eq!(
+                LayerId::LARP_MORE_BETTER.program_dir(dir),
+                Some(dir.to_path_buf())
+            );
+            // Its bin isn't a layer by itself.
+            let bin = dir.join(contracts::BIN_DIR);
+            for layer in LayerId::ALL {
+                assert!(!layer.has_root_marker(&bin));
+            }
+        }
+        let older = TempRoot::new("older");
+        write_larp_exe(older.path());
+        assert!(!LayerId::LARP_CITY.is_native(older.path()));
+        assert_eq!(
+            LayerId::LARP_CITY.program_dir(older.path()),
+            Some(older.path().join(contracts::BIN_DIR))
+        );
     }
 
     /// VODKA's folder is the one with its program or its launcher. Neither name

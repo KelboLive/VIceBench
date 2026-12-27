@@ -20,7 +20,7 @@ pub enum PluginTrouble {
     CannotLoad,
     /// Another version of VIceBench put them there.
     Outdated,
-    /// Another layer has them, and this one doesn't.
+    /// Another layer has them, or this one before it became a native build.
     Missing,
 }
 
@@ -63,7 +63,7 @@ pub struct Folders {
     pub mods: PathBuf,
     /// Another one the same layer reads.
     pub second: Option<PathBuf>,
-    /// The other layers' ones.
+    /// The other layers' ones, and this one's from before it was a native build.
     pub others: Vec<PathBuf>,
 }
 

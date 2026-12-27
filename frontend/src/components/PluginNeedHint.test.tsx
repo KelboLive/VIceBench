@@ -26,7 +26,7 @@ describe('PluginNeedHint', () => {
   it('names the layer, says why, and installs with one click', async () => {
     show('Missing');
     expect(screen.getByText('Darner')).toBeInTheDocument();
-    expect(screen.getByText(/each one needs its own/)).toBeInTheDocument();
+    expect(screen.getByText(/Every layer needs its own/)).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Install the plugins' }));
     });

@@ -294,11 +294,7 @@ fn program_dir(app: &App, layer: LayerId) -> Option<PathBuf> {
     if layer.descriptor().settings_layout == SettingsLayout::LauncherConfigJson {
         return None;
     }
-    let root = app.config.root_for(layer)?;
-    let program = layer.default_target_exe();
-    [root.join(contracts::BIN_DIR), root.to_path_buf()]
-        .into_iter()
-        .find(|dir| dir.join(program).is_file())
+    layer.program_dir(app.config.root_for(layer)?)
 }
 
 /// The layer that loads mods from this folder by itself, if one does.
@@ -325,7 +321,17 @@ fn is_darners_own(mods_dir: &Path) -> bool {
 
 /// Whether mods in this folder load without Kerosene's loader.
 pub(crate) fn needs_no_loader(mods_dir: &Path) -> bool {
-    loads_itself(mods_dir).is_some()
+    loads_itself(mods_dir).is_some() || is_native_builds(mods_dir)
+}
+
+/// Whether this is the `mods` folder of a native build. It loads them by itself,
+/// once it has checked its own changes to the game. Kerosene's loader is earlier:
+/// ViceHook has changed the same places by then, and the game quits.
+pub(crate) fn is_native_builds(mods_dir: &Path) -> bool {
+    mods_dir.ends_with("mods")
+        && mods_dir
+            .parent()
+            .is_some_and(|root| LayerId::all().into_iter().any(|l| l.is_native(root)))
 }
 
 /// Switches loading mods on, for a layer that leaves it off until it's told to.
@@ -383,6 +389,14 @@ fn mods_dir_for(dir: &Path) -> PathBuf {
     }
 }
 
+/// Where the plugins were before the install at `root` became a native build. That
+/// reads the `mods` beside its own program, and nothing in `bin` anymore.
+fn mods_before_native(layer: LayerId, root: &Path) -> Option<PathBuf> {
+    let bin = root.join(contracts::BIN_DIR);
+    let mods = if has_vise(&bin) { "plugins" } else { "mods" };
+    layer.is_native(root).then(|| bin.join(mods))
+}
+
 pub(crate) fn plugin_files(mods_dir: &Path) -> [PathBuf; 2] {
     [NATIVES_ASSET, CONTROL_ASSET].map(|plugin| mods_dir.join(plugin))
 }
@@ -416,6 +430,11 @@ pub(crate) fn layer_folders(app: &App) -> Option<crate::plugin_need::Folders> {
         .filter(|layer| *layer != active)
         .filter_map(|layer| Some(mods_dir_of(app, layer)?.0))
         .chain(app.config.vicehook_plugin_dir.clone())
+        .chain(
+            app.config
+                .root_for(active)
+                .and_then(|root| mods_before_native(active, root)),
+        )
         .filter(|dir| *dir != mods && !is_vicehooks_copy(dir))
         .collect();
     Some(crate::plugin_need::Folders {
@@ -572,12 +591,19 @@ pub fn leave_other_copies(app: &mut App) -> bool {
     };
     let now = mods_dir_of(app, layer).map(|(dir, _)| dir);
     let with = |plugin: &str| now.clone().filter(|dir| dir.join(plugin).is_file());
+    let before = mods_before_native(layer, &root);
     let elsewhere = |dir: &Option<PathBuf>| {
-        dir.as_ref()
-            .and_then(|dir| dir.ancestors().find_map(crate::layer_finder::layer_at))
-            .is_some_and(|copy| {
-                copy.layer == layer && !crate::layer_finder::same_folder(&copy.root, &root)
-            })
+        let outdated = dir
+            .as_ref()
+            .zip(before.as_ref())
+            .is_some_and(|(dir, before)| dir.starts_with(before));
+        outdated
+            || dir
+                .as_ref()
+                .and_then(|dir| dir.ancestors().find_map(crate::layer_finder::layer_at))
+                .is_some_and(|copy| {
+                    copy.layer == layer && !crate::layer_finder::same_folder(&copy.root, &root)
+                })
     };
     let (natives, control) = (
         elsewhere(&app.config.vicehook_plugin_dir),
@@ -600,8 +626,9 @@ pub fn leave_other_copies(app: &mut App) -> bool {
 /// otherwise whether that's another folder than before.
 ///
 /// ViceHook can run copies of the plugins, from a folder it makes for each start
-/// of the game. VIceBench's own one talks through files beside itself, so that's
-/// the folder then, until the game closes ([`leave_vicehooks_copy`]).
+/// of the game. It tells a copy the path of the file it was made from, so the
+/// files are still beside that one. Only when ViceHook couldn't do that are they
+/// beside the copy, until the game closes ([`leave_vicehooks_copy`]).
 pub fn talk_to_loaded(app: &mut App, loaded: &[PathBuf]) -> Option<bool> {
     let folder_of = |plugin: &str| {
         loaded
@@ -613,7 +640,15 @@ pub fn talk_to_loaded(app: &mut App, loaded: &[PathBuf]) -> Option<bool> {
             .and_then(|file| file.parent())
             .map(Path::to_path_buf)
     };
-    let natives = folder_of(NATIVES_ASSET)?;
+    let mut natives = folder_of(NATIVES_ASSET)?;
+    if is_vicehooks_copy(&natives)
+        && let Some(installed) = folder_of("ViceHook.dll")
+            .filter(|dir| dir.join(NATIVES_ASSET).is_file())
+            .or_else(|| native_mods_dir(app).map(|(mods, _)| mods))
+        && !copies_know_they_are(&installed)
+    {
+        natives = installed;
+    }
     let differs = |set: &Option<PathBuf>, dir: &Path| {
         set.as_deref()
             .is_none_or(|set| !crate::layer_finder::same_folder(set, dir))
@@ -651,6 +686,14 @@ fn is_vicehooks_copy(dir: &Path) -> bool {
     };
     let above = dir.parent();
     named(above, "ViceHook") && named(above.and_then(Path::parent), "Temp")
+}
+
+/// Whether ViceHook said that its copies of the plugins see their own path, and
+/// not that of the file they were made from. Its log starts anew with the game.
+fn copies_know_they_are(vicehooks: &Path) -> bool {
+    std::fs::read(vicehooks.join("ViceHook.log")).is_ok_and(|log| {
+        String::from_utf8_lossy(&log).contains("plugins may see their copy's path")
+    })
 }
 
 /// Whether VIceBench talks to a copy of the plugin that isn't there anymore.
@@ -1452,8 +1495,8 @@ mod tests {
         assert_eq!(native_mods_dir(&app), None);
     }
 
-    /// ViceHook runs copies of the plugins. VIceBench's own talks through files
-    /// beside the copy; Kerosene's addons stay where they're installed.
+    /// ViceHook runs copies of the plugins, which look for their files where they
+    /// were installed, unless it says otherwise.
     #[test]
     fn talks_to_vicehooks_copy_only_while_the_game_runs() {
         let dir = tempfile::tempdir().unwrap();
@@ -1477,7 +1520,20 @@ mod tests {
         app.config.runner = Some(LayerId::VODKA);
         app.config.vicehook_plugin_dir = Some(mods.clone());
 
-        assert_eq!(talk_to_loaded(&mut app, &plugin_files(&copy)), Some(true));
+        // An earlier version talked to the copy.
+        let mut loaded = plugin_files(&copy).to_vec();
+        loaded.push(mods.join("ViceHook.dll"));
+        app.config.vicehook_plugin_dir = Some(copy.clone());
+        assert_eq!(talk_to_loaded(&mut app, &loaded), Some(true));
+        assert_eq!(app.config.vicehook_plugin_dir, Some(mods.clone()));
+        assert_eq!(talk_to_loaded(&mut app, &loaded), Some(false));
+
+        std::fs::write(
+            mods.join("ViceHook.log"),
+            "GetModuleFileName: a hook did not enable; plugins may see their copy's path",
+        )
+        .unwrap();
+        assert_eq!(talk_to_loaded(&mut app, &loaded), Some(true));
         assert_eq!(app.config.vicehook_plugin_dir, Some(copy.clone()));
         assert_eq!(app.config.kerosene_addon_dir, Some(control_data_dir(&mods)));
         // What's installed is still what the settings are about.
@@ -1532,6 +1588,47 @@ mod tests {
         // Its own folder is never the second one.
         set_second_aside(LayerId::DARNER, &own).unwrap();
         set_second_aside(LayerId::VODKA, &beside).unwrap();
+    }
+
+    /// A layer that moved to a native build loads nothing from `bin` anymore, so
+    /// plugins from before are asked for again and not talked to.
+    #[test]
+    fn a_native_builds_plugins_are_beside_its_program() {
+        for layer in [LayerId::LARP_MORE_BETTER, LayerId::LARP_CITY] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let (old, new) = (root.join("bin").join("mods"), root.join("mods"));
+            std::fs::create_dir_all(&old).unwrap();
+            std::fs::write(root.join("bin").join(contracts::LARP_EXE), b"old").unwrap();
+            std::fs::write(old.join(NATIVES_ASSET), b"").unwrap();
+            let mut app = crate::app::epoch_app();
+            app.config.set_root(layer, root.to_path_buf());
+            app.config.runner = Some(layer);
+            app.config.vicehook_plugin_dir = Some(old.clone());
+            app.config.kerosene_addon_dir = Some(control_data_dir(&old));
+            assert_eq!(native_mods_dir(&app).unwrap().0, old);
+            assert!(!leave_other_copies(&mut app));
+
+            // Converted, with the old program still there.
+            std::fs::write(root.join(contracts::LARP_EXE), b"new").unwrap();
+            std::fs::write(root.join("larp-manifest.json"), b"{}").unwrap();
+            assert_eq!(native_mods_dir(&app).unwrap().0, new);
+            assert!(leave_other_copies(&mut app));
+            assert_eq!(app.config.vicehook_plugin_dir, None);
+            assert_eq!(app.config.kerosene_addon_dir, None);
+            let folders = layer_folders(&app).unwrap();
+            assert_eq!(folders.mods, new);
+            assert!(folders.others.contains(&old));
+
+            // Installed again, and still set to the old folder.
+            std::fs::create_dir_all(&new).unwrap();
+            for file in [NATIVES_ASSET, "ViceHook.dll"] {
+                std::fs::write(new.join(file), b"").unwrap();
+            }
+            app.config.vicehook_plugin_dir = Some(old.clone());
+            assert!(leave_other_copies(&mut app));
+            assert_eq!(app.config.vicehook_plugin_dir, Some(new));
+        }
     }
 
     #[test]

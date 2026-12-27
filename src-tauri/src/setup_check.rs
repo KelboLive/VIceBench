@@ -106,6 +106,8 @@ struct Game {
 struct Facts {
     layer: Option<String>,
     folder: Option<String>,
+    /// Whether it's the native build of that layer.
+    native: bool,
     missing: Vec<String>,
     settings: Settings,
     data: PathBuf,
@@ -196,6 +198,7 @@ fn look(app: &SharedApp) -> Result<Facts, String> {
         layer: files.layer.map(|layer| layer.display_name().to_string()),
         missing: files.missing,
         folder: files.root,
+        native: files.native,
         settings,
         free_mb: free_mb(&data),
         data,
@@ -357,6 +360,11 @@ fn layer_row(facts: &Facts) -> Said {
                 facts.missing.join(", ")
             ),
             Some(CheckFix::SetFolder),
+        ),
+        (Some(layer), Some(folder)) if facts.native => (
+            Good,
+            format!("{layer}, the native build, in {folder}"),
+            None,
         ),
         (Some(layer), Some(folder)) => (Good, format!("{layer}, in {folder}"), None),
     }
@@ -537,6 +545,7 @@ mod tests {
         Facts {
             layer: Some("Darner".into()),
             folder: Some("D:\\Darner".into()),
+            native: false,
             missing: Vec::new(),
             settings: Settings::Fine,
             data: PathBuf::from("C:\\VIceBench"),
