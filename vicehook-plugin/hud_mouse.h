@@ -127,7 +127,10 @@ inline DWORD WINAPI hookThread(void*) {
     // Keeps the plugin's code in place for as long as this runs in it.
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&procedure), &self);
-    if (const HHOOK hook = SetWindowsHookExW(WH_MOUSE_LL, procedure, self, 0)) {
+    // Windows takes a hook's module by its file and loads that. ViceHook runs a
+    // copy of this plugin and says it's the installed file, so naming the plugin
+    // here loaded a second one. This kind of hook only needs some loaded module.
+    if (const HHOOK hook = SetWindowsHookExW(WH_MOUSE_LL, procedure, GetModuleHandleW(L"user32.dll"), 0)) {
         SetTimer(nullptr, 0, 50, nullptr);
         g_ate = 0;
         ULONGLONG closed = 0;

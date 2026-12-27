@@ -572,14 +572,36 @@ void commandMain() {
 }
 }  // namespace
 
+// ViceHook can run a copy of this plugin while the layer loads the installed one.
+// Two of them would take each other's commands, and the menu would open twice, so
+// only the first in the game does anything.
+#ifdef _WIN32
+static HANDLE g_only = nullptr;
+static bool isFirst() {
+    wchar_t name[64];
+    swprintf(name, 64, L"Local\\ViceBenchNatives-%lu", static_cast<unsigned long>(GetCurrentProcessId()));
+    g_only = CreateMutexW(nullptr, FALSE, name);
+    // Without an answer it's better to run than not to.
+    if (!g_only || GetLastError() != ERROR_ALREADY_EXISTS) return true;
+    CloseHandle(g_only);
+    g_only = nullptr;
+    return false;
+}
+#else
+static bool isFirst() { return true; }
+#endif
+static bool g_runs = false;
+
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_module = module;
         DisableThreadLibraryCalls(module);
+        g_runs = isFirst();
+        if (!g_runs) return TRUE;
         hudlink::g_folder = draw::g_folder = files::folderOf(module) + "vicebench-hud\\";
         scriptRegister(module, uiMain);
         scriptRegister(module, commandMain);
-    } else if (reason == DLL_PROCESS_DETACH) {
+    } else if (reason == DLL_PROCESS_DETACH && g_runs) {
         if (reserved == nullptr) mouse::detach();
         // `reserved` is non-null when the whole process is terminating: DLL
         // unload order isn't guaranteed at that point, so calling back into
@@ -598,6 +620,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         if (reserved == nullptr) autowalk::end("plugin unloaded");
         keyboardHandlerUnregister(hud::onKey);
         scriptUnregister(module);
+#ifdef _WIN32
+        // The next one can start, as when ViceHook reloads its plugins.
+        if (g_only) CloseHandle(g_only);
+#endif
     }
     return TRUE;
 }

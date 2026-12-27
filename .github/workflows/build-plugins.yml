@@ -135,6 +135,17 @@ jobs:
           cl /nologo /std:c++17 /W3 /EHsc /utf-8 /D_CRT_SECURE_NO_WARNINGS /I"%GITHUB_WORKSPACE%\kerosene-sdk\include" folders_test.cpp || exit /b 1
           folders_test.exe "%GITHUB_WORKSPACE%\kerosene-addon\ViceBenchControl.asi"
 
+      # ViceHook and the layer can both load the plugin. Only one may run.
+      - name: Test the plugin loaded twice
+        shell: cmd
+        working-directory: vicehook-plugin\test\windows
+        run: |
+          for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%I\VC\Auxiliary\Build\vcvars64.bat"
+          python make_vicehook.py "%GITHUB_WORKSPACE%\kerosene-sdk\sdk\vicehook\ViceHook.def" vicehook_stub.c || exit /b 1
+          cl /nologo /w /LD vicehook_stub.c /Fe:ViceHook.dll || exit /b 1
+          cl /nologo /std:c++17 /W3 /EHsc /D_CRT_SECURE_NO_WARNINGS twice_test.cpp || exit /b 1
+          twice_test.exe "%GITHUB_WORKSPACE%\vicehook-plugin\ViceBenchNatives.asi"
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:

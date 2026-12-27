@@ -42,6 +42,8 @@ The layers release. Darner is built in, VODKA Continued takes over from VODKA, a
 
 ### Fixed
 
+- **Try it now drives the route when ViceHook runs copies of the plugins.** Opening the in-game menu made Windows load a
+  second copy of the plugin, which ended the drive as the menu closed. Only one runs now, whoever loads it.
 - **Settings, scenes and results are saved on every PC.** Installed in Program Files, VIceBench could save nothing with a
   normal Windows account. It uses your own app data folder then, and brings along what an older version left.
 - **Both plugins work from a folder with any name**, also in other alphabets and with very long paths.
