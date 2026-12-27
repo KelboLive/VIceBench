@@ -20,7 +20,7 @@ constexpr float kFree = 1e9f;        // nothing in the way
 constexpr float kLane = 2.2f;        // metres to either side that count as in front
 constexpr float kLengths = 6.0f;     // between two vehicles' middles when they touch
 constexpr float kBrakes = 5.0f;      // metres a second, every second: what a car does without skidding
-constexpr float kOvertaking = 2.0f;  // this much faster than the one in front, to get past it, but not right behind it
+constexpr float kOvertaking = 2.0f;  // this much faster than the one in front, to get past it; too close, this much slower
 
 inline bool readable(uint64_t at, size_t size) {
     if (at < 0x10000 || at + size < at) return false;
@@ -74,7 +74,7 @@ inline float allowed(const Entity& player, const Entity& car, float speed) {
         // Coming this way, and still far off: most likely round a bend, in its own lane.
         if (along < -2.0f && ahead > 30.0f) return;
         const float room = std::max(0.0f, ahead - kLengths - 0.3f * speed);
-        const float pace = std::max(0.0f, along) + (room > 3.0f ? kOvertaking : 0.0f);
+        const float pace = std::max(0.0f, along + (room > 3.0f ? kOvertaking : room > 0.0f ? 0.0f : -kOvertaking));
         fastest = std::min(fastest, std::sqrt(pace * pace + 2.0f * kBrakes * room));
     });
     return fastest;
