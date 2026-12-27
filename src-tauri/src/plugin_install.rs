@@ -54,7 +54,7 @@ pub(crate) const CONTROL_ASSET: &str = "ViceBenchControl.asi";
 const PINNED_SHA256: &[(&str, &str)] = &[
     (
         NATIVES_ASSET,
-        "c258e82bdcd4fd652a3b4b2cdea3fe126ea850da062a376ed3c325db4162d183",
+        "e5888516dfab53e92057c4efaeed1151646fc2628695c569fc3ca8cf35c06b5c",
     ),
     (
         CONTROL_ASSET,
