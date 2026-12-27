@@ -2659,33 +2659,12 @@ fn delete_run_releases_the_lock_during_the_history_rescan() {
     assert_eq!(guard.history.len(), FOLDERS - 1);
 }
 
-/// Regression for the `stop_benchmark_inner` lock split. The run save's
-/// History rescan used to run under the shared-state lock (inside
-/// `publish_run_save`'s `refresh_history`); the rescan is O(every saved run)
-/// and grows unboundedly, so holding the lock across it freezes the telemetry
-/// pump and every other command. Mirrors
-/// `delete_run_releases_the_lock_during_the_history_rescan`.
-///
-/// Unlike the delete, the save itself was already unlocked pre-fix, so the
-/// marker is a count comparison rather than one folder's presence: "the run
-/// folders on disk outnumber the cached History". That is false before the stop
-/// (disk == history == K), false after the publish (disk == history == K+1),
-/// and true ONLY in the unlocked window between the save writing the new folder
-/// and the History being republished. Pre-fix the rescan ran under the lock, so
-/// the poller could not observe the lock free during it; the only pre-fix window
-/// is the brief gap between the unlocked save and the locked publish, which the
-/// 1 ms poller reliably misses. Post-fix the rescan itself is unlocked and O(K),
-/// so the poller catches it many times — the count is >= 1.
-///
-/// The rescan is widened with many run folders so the poller reliably catches
-/// the unlocked window even under the parallel suite's CPU contention (same
-/// reasoning as the 1000 folders in the delete test).
+/// Reading every saved run takes longer the more there are, and used to happen
+/// with the app's state locked each time a benchmark ended: everything stood
+/// still. The new one is all that's added.
 #[test]
-fn stop_benchmark_releases_the_lock_during_the_history_rescan() {
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::time::Duration;
-
-    const FOLDERS: usize = 1000;
+fn a_finished_run_joins_history_without_reading_the_others_again() {
+    const FOLDERS: usize = 3;
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -2720,43 +2699,17 @@ fn stop_benchmark_releases_the_lock_during_the_history_rescan() {
             }],
         ));
     }
-    // Sanity: History is seeded with exactly the pre-existing folders, so the
-    // marker's "disk outnumbers history" half starts false.
-    assert_eq!(app.lock().unwrap().history.len(), FOLDERS);
+    // Put there by somebody else. Only reading the folder again finds it.
+    write_run_folder(root, "run-later", &template);
 
-    let poller_root = root.to_path_buf();
-    let stop = Arc::new(AtomicBool::new(false));
-    let count = Arc::new(AtomicUsize::new(0));
-    let (stop2, count2, app2) = (Arc::clone(&stop), Arc::clone(&count), Arc::clone(&app));
-    let poller = std::thread::spawn(move || {
-        while !stop2.load(Ordering::SeqCst) {
-            if let Ok(guard) = app2.try_lock() {
-                // Count only while the new run's folder is on disk but History
-                // hasn't been republished — the post-fix unlocked window.
-                let disk = std::fs::read_dir(&poller_root).unwrap().count();
-                if disk > guard.history.len() {
-                    count2.fetch_add(1, Ordering::SeqCst);
-                }
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    });
+    stop_benchmark_inner(&app).unwrap();
 
-    let result = stop_benchmark_inner(&app);
-    stop.store(true, Ordering::SeqCst);
-    poller.join().unwrap();
-
-    assert!(result.is_ok(), "stop_benchmark_inner should succeed");
-    assert!(
-        count.load(Ordering::SeqCst) >= 1,
-        "the lock was never observed free while the new run's folder was on \
-         disk and History was stale — the save's History rescan is still \
-         under the lock (the pre-fix behavior this regression pins)"
-    );
-    // The run genuinely saved and History was republished with it.
-    let guard = app.lock().unwrap();
+    let mut guard = app.lock().unwrap();
     assert_eq!(guard.history.len(), FOLDERS + 1);
     assert!(guard.last_finished_run.is_some());
+    // The run itself is really on the disk, next to that one.
+    guard.refresh_history();
+    assert_eq!(guard.history.len(), FOLDERS + 2);
 }
 
 // ── A/B tests: cache on `App`, not a fresh disk read every snapshot ──────
