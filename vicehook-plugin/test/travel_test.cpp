@@ -162,6 +162,47 @@ TEST(a_straight_road_is_one_long_drive) {
     CHECK(has(command(R"({"action":"get_drive"})"), "\"status\":\"arrived\""));
 }
 
+static host::Body truck(float x, float y, float heading, float speed) {
+    host::Body one;
+    one.id.a = 40 + world().others.size();
+    one.at = {x, y, 0.5f, 0};
+    one.heading = heading;
+    one.speed = speed;
+    one.vehicle = true;
+    return one;
+}
+
+TEST(slows_down_for_a_truck_in_front) {
+    sitInCar();
+    world().others = {truck(0, 160, 0, 6)};
+    command(R"({"action":"drive_route","path":"0,0,0 0,1500,0 0,3000,0","speed":35,"driving_style":786495})");
+    float nearest = 1e9f, fastest = 0;
+    for (int i = 0; i < 300; ++i) {
+        run(100);
+        nearest = std::min(nearest, world().others[0].at.y - world().car.at.y);
+        fastest = std::max(fastest, world().car.speed);
+    }
+    CHECK(fastest > 15);  // while it was far off
+    CHECK(nearest > 4);
+    world().others.clear();
+    run(8000);
+    CHECK(world().car.speed > 34);
+}
+
+TEST(only_what_is_in_the_way_slows_it_down) {
+    sitInCar();
+    constexpr float kAround = 3.14159f;
+    // Parked beside the road, in the next lane, coming the other way far off, on a bridge.
+    world().others = {truck(5, 120, 0, 0), truck(-4, 200, 0, 5), truck(0, 900, kAround, 20), truck(0, 300, 0, 0)};
+    world().others.back().at.z = 9;
+    command(R"({"action":"drive_route","path":"0,0,0 0,1500,0 0,3000,0","speed":20,"driving_style":786495})");
+    run(6000);
+    for (int i = 0; i < 100; ++i) {
+        run(100);
+        CHECK(world().car.speed > 19);
+    }
+}
+
 TEST(a_route_goes_round_until_told_to_stop) {
     sitInCar();
     command(R"({"action":"drive_route","path":"0,0,0 300,0,0 300,300,0 0,300,0","speed":30,"loop":true})");

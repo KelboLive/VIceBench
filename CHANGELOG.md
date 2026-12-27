@@ -40,7 +40,8 @@ The layers release. Darner is built in, VODKA Continued takes over from VODKA, a
   plainer names, and the menu says when it isn't connected to VIceBench. Its mouse pointer is about as large as Windows' own.
 - **Better driving.** On a straight road the driver looks up to 400 m ahead instead of braking for the next point of the
   route, so the higher speeds make a difference. **Fast** steers around parked cars and people too, and stops for
-  what it can't get around, where it drove into them. After a drive the game shows the average and the highest speed.
+  what it can't get around, where it drove into them. VIceBench also watches the road ahead and slows the car
+  down for whoever is in front, except in a Getaway. After a drive the game shows the average and the highest speed.
   Scenes that drive Fast take another line than before: don't compare their runs with older ones.
 - **Motorcycles finish their routes.** The rider holds on in a crash. If he's thrown off anyway, he's put back on and
   the drive carries on, where it used to end with him sitting there. Getting out yourself still ends it.
