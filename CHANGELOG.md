@@ -19,7 +19,8 @@ The layers release. Darner is built in, VODKA Continued takes over from VODKA, a
   runs carry on.
 - **Native builds are recognised, whichever layer they're from.** Layers are starting to ship the game as a program of its own.
   VIceBench recognises one by its files, puts the plugins in the `mods` folder it reads, and leaves out Kerosene's
-  loader, which can stop such a build from starting. Tried with larp-more-better 0.9.1.
+  loader, which can stop such a build from starting. The old plugins in `bin` are set aside, so the layer's launcher
+  doesn't warn about two sets. Tried with larp-more-better 0.9.1.
 - **Check my setup** (App settings, Troubleshooting) tries out what a benchmark needs: the layer, the game's settings,
   the plugins, saving, frame times and the graphics card. It says in plain words what's wrong, with a button that
   fixes it.

@@ -53,7 +53,7 @@ exist. If you change the description on github.com, update that file in the
 same change (or edit the file and run
 `node tools/check-repo-description.mjs --fix` to push it to GitHub).
 
-`cargo test` from `src-tauri/` runs the Rust tests (currently 968 unit tests,
+`cargo test` from `src-tauri/` runs the Rust tests (currently 969 unit tests,
 plus 3 ignored and a 3-test end-to-end rehearsal), and `npm test` from
 `frontend/` those of the interface. What they can't cover is the
 hardware-in-the-loop side: this is a Windows app that talks to real hardware and a real game process, which

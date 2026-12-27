@@ -51,6 +51,7 @@ If yours isn't found, choose its folder under **App settings → Game and plugin
   VIceBench asks you to. Give the two different names under **Build**: they aren't the same thing to measure.
   A native build loads what's in its `mods` folder by itself. It can't start with Kerosene's `xinput1_4.dll`
   beside its program, so VIceBench leaves that out there and renames one it finds to `xinput1_4.dll.off`.
+  The old plugins in `bin` get `.off` too, or the layer's launcher warns about them. Nothing is deleted.
 - **Darner** goes in the game's own folder, the one with `shaders.rpf` in it. It has no launcher, so
   VIceBench starts it as a double-click would. If you start it some other way, do that once while VIceBench
   is open: it remembers how. Things you set for one window only, like `DARNER_UPSCALER`, aren't remembered,

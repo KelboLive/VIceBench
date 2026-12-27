@@ -187,6 +187,7 @@ pub fn install(mods_dir: &Path) -> Result<KeroseneInstallOutcome, String> {
     };
     extract(&bytes, mods_dir, &dll_dir, brings)?;
     set_loader_aside(mods_dir)?;
+    plugin_install::set_old_plugins_aside(mods_dir);
     plugin_install::switch_mods_on(mods_dir)?;
     if brings == Brings::NoLoader {
         return Ok(KeroseneInstallOutcome {
