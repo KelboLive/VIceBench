@@ -528,13 +528,39 @@ impl<'a> Parser<'a> {
     }
 
     /// Skips the file, collecting the SETTINGS array, the choice consts
-    /// (including `numbers!` expansions), and `RENAMED_KEYS`. Everything
-    /// else is skipped token-wise.
+    /// (including `numbers!` expansions), the `&str` consts, and
+    /// `RENAMED_KEYS`. Everything else is skipped token-wise.
     fn parse_file(&mut self) -> Result<ParsedRegistry> {
         let mut choice_consts: BTreeMap<&'a str, Vec<ChoiceRecord>> = BTreeMap::new();
         let mut settings: Vec<SettingRecord> = Vec::new();
         let mut renamed_keys: Vec<(String, String)> = Vec::new();
         let mut seen_settings = false;
+
+        // Pre-pass: collect `const NAME: &str = "…";` declarations so a
+        // `When::Start(NAME)` can resolve its reason text. Order-independent
+        // — the declaration may sit anywhere in the file — and strict on
+        // shape, so other `const` declarations (choice consts, the
+        // const-assert block `const _: () = { … };`) fall through.
+        let mut str_consts: BTreeMap<&'a str, String> = BTreeMap::new();
+        let mut i = 0;
+        while i + 7 < self.toks.len() {
+            if matches!(self.toks[i], Tok::Ident("const"))
+                && matches!(self.toks[i + 1], Tok::Ident(_))
+                && matches!(self.toks[i + 2], Tok::Punct(":"))
+                && matches!(self.toks[i + 3], Tok::Punct("&"))
+                && matches!(self.toks[i + 4], Tok::Ident("str"))
+                && matches!(self.toks[i + 5], Tok::Punct("="))
+                && matches!(self.toks[i + 6], Tok::Str(_))
+                && matches!(self.toks[i + 7], Tok::Punct(";"))
+            {
+                if let (Tok::Ident(name), Tok::Str(value)) = (&self.toks[i + 1], &self.toks[i + 6]) {
+                    str_consts.insert(name, value.clone());
+                }
+                i += 8;
+            } else {
+                i += 1;
+            }
+        }
 
         while self.peek().is_some() {
             // `pub const SETTINGS: &[Setting] = &[ … ];`
@@ -551,7 +577,7 @@ impl<'a> Parser<'a> {
                 self.eat_punct("=")?;
                 self.eat_punct("&")?;
                 self.eat_punct("[")?;
-                settings = self.parse_settings_array(&choice_consts)?;
+                settings = self.parse_settings_array(&choice_consts, &str_consts)?;
                 self.eat_punct("]")?;
                 self.eat_punct(";")?;
                 seen_settings = true;
@@ -650,6 +676,7 @@ impl<'a> Parser<'a> {
     fn parse_settings_array(
         &mut self,
         choice_consts: &BTreeMap<&'a str, Vec<ChoiceRecord>>,
+        str_consts: &BTreeMap<&'a str, String>,
     ) -> Result<Vec<SettingRecord>> {
         let mut out = Vec::new();
         loop {
@@ -662,13 +689,13 @@ impl<'a> Parser<'a> {
                     .get(self.pos + 1)
                     .is_some_and(|t| matches!(t, Tok::Punct("{")))
             {
-                let setting = self.parse_setting_literal(choice_consts)?;
+                let setting = self.parse_setting_literal(choice_consts, str_consts)?;
                 if setting.page != CONTROLLER_PAGE {
                     out.push(setting);
                 }
             } else if self.at_ident("untested") || self.at_ident("picture") || self.at_ident("fov")
             {
-                out.push(self.parse_helper_entry(choice_consts)?);
+                out.push(self.parse_helper_entry(choice_consts, str_consts)?);
             } else {
                 bail!(
                     "off-shape SETTINGS entry at token {}: expected `Setting {{ … }}`, \
@@ -691,6 +718,7 @@ impl<'a> Parser<'a> {
     fn parse_setting_literal(
         &mut self,
         choice_consts: &BTreeMap<&'a str, Vec<ChoiceRecord>>,
+        str_consts: &BTreeMap<&'a str, String>,
     ) -> Result<SettingRecord> {
         self.eat_ident("Setting")?;
         self.eat_punct("{")?;
@@ -741,7 +769,7 @@ impl<'a> Parser<'a> {
                 }
                 Tok::Ident("when") => {
                     self.eat_punct(":")?;
-                    when = Some(self.parse_when()?);
+                    when = Some(self.parse_when(str_consts)?);
                 }
                 Tok::Ident("env") => {
                     self.eat_punct(":")?;
@@ -787,6 +815,7 @@ impl<'a> Parser<'a> {
     fn parse_helper_entry(
         &mut self,
         choice_consts: &BTreeMap<&'a str, Vec<ChoiceRecord>>,
+        str_consts: &BTreeMap<&'a str, String>,
     ) -> Result<SettingRecord> {
         let name = match self.next()? {
             Tok::Ident(s) => *s,
@@ -818,7 +847,7 @@ impl<'a> Parser<'a> {
                 self.eat_punct(",")?;
                 let choices = self.parse_choices(choice_consts)?;
                 self.eat_punct(",")?;
-                let when = self.parse_when()?;
+                let when = self.parse_when(str_consts)?;
                 (
                     "Field".to_string(),
                     if name == "untested" {
@@ -1071,8 +1100,10 @@ impl<'a> Parser<'a> {
     }
 
     /// Parses a `when:` value: `When::Now`, `When::Reset`, or
-    /// `When::Start("reason")`.
-    fn parse_when(&mut self) -> Result<WhenRecord> {
+    /// `When::Start("reason")` — where the reason may also be a `&str`
+    /// const name the file declares (`When::Start(BUILT_AT_START)`), which
+    /// resolves to the const's text via [`Self::parse_file`]'s pre-pass.
+    fn parse_when(&mut self, str_consts: &BTreeMap<&'a str, String>) -> Result<WhenRecord> {
         self.eat_ident("When")?;
         self.eat_punct("::")?;
         match self.next()? {
@@ -1080,7 +1111,18 @@ impl<'a> Parser<'a> {
             Tok::Ident("Reset") => Ok(WhenRecord::Reset),
             Tok::Ident("Start") => {
                 self.eat_punct("(")?;
-                let reason = self.expect_str()?;
+                let reason = match self.next()? {
+                    Tok::Str(s) => s.clone(),
+                    Tok::Ident(name) => match str_consts.get(name) {
+                        Some(value) => value.clone(),
+                        None => bail!(
+                            "`When::Start({name})` names a `&str` const the file never declares"
+                        ),
+                    },
+                    other => bail!(
+                        "expected a string or a `&str` const in `When::Start`, found {other:?}"
+                    ),
+                };
                 self.eat_punct(")")?;
                 Ok(WhenRecord::Start(reason))
             }
@@ -1616,6 +1658,58 @@ mod tests {
             .map(|s| s.key)
             .collect();
         assert_eq!(keys, ["hdr", "map_msaa"]);
+    }
+
+    /// Upstream moved some `When::Start` reasons from string literals to
+    /// named `&str` consts (`When::Start(BUILT_AT_START)`) — the parser
+    /// resolves the const's text, whether the declaration sits before or
+    /// after the SETTINGS array.
+    #[test]
+    fn when_start_resolves_a_str_const() {
+        let text = r#"
+            const BUILT_AT_START: &str = "the title makes its queues once, at start";
+            const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+            pub const SETTINGS: &[Setting] = &[
+                Setting { key: "tessellation", page: Page::Untested, label: "Tessellation",
+                          about: "Tessellation level.", target: field(0x4d0, Kind::I32),
+                          choices: SWITCH, when: When::Start(BUILT_AT_START), env: None },
+                untested("rt_shadows", "RT shadows", "Ray-traced shadows.", 0x588, Kind::I32,
+                         SWITCH, When::Start(BUILT_AT_START)),
+                Setting { key: "later", page: Page::Picture, label: "Later", about: "A",
+                          target: field(0x14, Kind::Bool), choices: SWITCH,
+                          when: When::Start(AFTER_SETTINGS), env: None },
+            ];
+            const AFTER_SETTINGS: &str = "declared after the array";
+            "#;
+        let parsed = parse_settings(text).expect("the &str-const shape must parse");
+        let expected = WhenRecord::Start("the title makes its queues once, at start".to_string());
+        assert_eq!(parsed.settings.len(), 3);
+        assert_eq!(parsed.settings[0].when, expected, "Setting literal");
+        assert_eq!(parsed.settings[1].when, expected, "untested(...) helper");
+        assert_eq!(
+            parsed.settings[2].when,
+            WhenRecord::Start("declared after the array".to_string()),
+            "a const declared after the array still resolves"
+        );
+    }
+
+    /// A `When::Start` naming a const the file never declares is a parse
+    /// error — the strict parser does not guess at const values.
+    #[test]
+    fn when_start_with_an_undeclared_const_is_an_error() {
+        let text = r#"
+            const SWITCH: &[Choice] = &[c("off", 0.0)];
+            pub const SETTINGS: &[Setting] = &[
+                Setting { key: "x", page: Page::Picture, label: "L", about: "A",
+                          target: field(0x10, Kind::Bool), choices: SWITCH,
+                          when: When::Start(NEVER_DECLARED), env: None },
+            ];
+        "#;
+        let err = parse_settings(text).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("NEVER_DECLARED"),
+            "the error must name the unknown const, got: {err:#}"
+        );
     }
 
     #[test]
