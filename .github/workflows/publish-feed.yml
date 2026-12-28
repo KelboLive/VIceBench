@@ -79,14 +79,25 @@ jobs:
           git -C feed config core.autocrlf false
           # Publish into the clone (the publisher creates the dir if missing).
           ./src-tauri/target/release/examples/feed_publish.exe feed
-          # The publisher writes each layer JSON before the index, so a mid-run
-          # failure leaves the layer files updated with a stale index — which the
-          # commit below would happily push as green. pwsh doesn't stop on a
-          # native exit code, so check it here or a broken publisher looks healthy.
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "::error::feed_publish failed with exit code $LASTEXITCODE"
+          # Exit codes: 0 = every layer published, 2 = one or more left out,
+          # 1 = none could be read. The publisher writes each layer JSON before
+          # the index, so a mid-run failure leaves the layer files updated with a
+          # stale index — which the commit below would happily push as green.
+          # pwsh doesn't stop on a native exit code, so check it here or a broken
+          # publisher looks healthy.
+          $code = $LASTEXITCODE
+          # 0 = every layer published, 2 = some left out (push the partial feed,
+          # then fail below). Any other code — 1 (no layer readable) or a crash —
+          # means nothing trustworthy was written, so don't push it.
+          if ($code -ne 0 -and $code -ne 2) {
+            Write-Host "::error::feed_publish failed with exit code $code — feed not updated"
             exit 1
           }
+          # A partial feed (some layers left out) is still worth pushing — the app
+          # falls back to direct fetch for the missing layers, so it beats a stale
+          # feed. But the run must fail so the drop is loud instead of a silent
+          # green: push first, then fail at the end of the step.
+          $partial = ($code -eq 2)
 
           git -C feed config user.name "vicebench-feed-bot"
           git -C feed config user.email "feed-bot@users.noreply.github.com"
@@ -105,8 +116,16 @@ jobs:
           $unchanged = $LASTEXITCODE -eq 0
           if ($headExists -and $unchanged) {
             Write-Host "Feed unchanged - nothing to push."
-            exit 0
+          } else {
+            $stamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            git -C feed commit -m "Publish feed $stamp"
+            git -C feed push origin main
           }
-          $stamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-          git -C feed commit -m "Publish feed $stamp"
-          git -C feed push origin main
+          # One or more layers were left out (see the ::warning:: lines above).
+          # The feed is updated (or unchanged), but a silent drop must not pass as
+          # green — fail the run so it shows up as a failure instead of waiting
+          # days to be noticed.
+          if ($partial) {
+            Write-Host "::error::feed_publish left one or more layers out of the feed — see the ::warning:: lines above; fix the publisher or the upstream, then republish"
+            exit 1
+          }

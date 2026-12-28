@@ -19,20 +19,34 @@
 //! registered layer. A layer that can't be fetched or read is left out of the
 //! index, with a warning on the run, and the app asks that layer's own source
 //! instead. One project moving its code used to stop the feed for all of them.
-//! Exits non-zero when none could be read.
+//!
+//! Exit codes: 0 when every layer published, 2 when one or more were left out
+//! (the partial feed is still written — the workflow pushes it, then fails the
+//! run so a silent drop can't pass as green), and 1 when none could be read.
 
 use std::path::Path;
 
 use vicebench::{registry_feed, registry_update, runner::LayerId};
 
 fn main() {
-    if let Err(e) = run() {
-        eprintln!("feed_publish failed: {e:#}");
-        std::process::exit(1);
+    match run() {
+        Ok(dropped) => {
+            if dropped > 0 {
+                eprintln!("feed_publish: {dropped} layer(s) left out of the feed — partial publish");
+                std::process::exit(2);
+            }
+        }
+        Err(e) => {
+            eprintln!("feed_publish failed: {e:#}");
+            std::process::exit(1);
+        }
     }
 }
 
-fn run() -> anyhow::Result<()> {
+/// Fetches and publishes every layer that has a registry. Returns the number of
+/// layers left out (fetch or parse failed) — the caller turns that into the
+/// exit code. Errors only when *no* layer could be read.
+fn run() -> anyhow::Result<usize> {
     let out_dir = std::env::args()
         .nth(1)
         .ok_or_else(|| anyhow::anyhow!("usage: feed_publish <output-dir>"))?;
@@ -41,6 +55,7 @@ fn run() -> anyhow::Result<()> {
 
     let generated_at = utc_now();
     let mut rows = Vec::new();
+    let mut dropped = 0usize;
 
     for layer in LayerId::ALL {
         // Darner has no list of settings to publish.
@@ -53,6 +68,7 @@ fn run() -> anyhow::Result<()> {
             Ok(read) => read,
             Err(e) => {
                 println!("::warning::{} left out: {e:#}", layer.display_name());
+                dropped += 1;
                 continue;
             }
         };
@@ -93,7 +109,7 @@ fn run() -> anyhow::Result<()> {
     };
     write_json(&out_dir.join("index.json"), &index)?;
     println!("wrote index.json with {} layers", index.layers.len());
-    Ok(())
+    Ok(dropped)
 }
 
 /// Writes `value` as pretty-printed JSON with a trailing newline, so the
