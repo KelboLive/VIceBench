@@ -32,7 +32,9 @@ fn main() {
     match run() {
         Ok(dropped) => {
             if dropped > 0 {
-                eprintln!("feed_publish: {dropped} layer(s) left out of the feed — partial publish");
+                eprintln!(
+                    "feed_publish: {dropped} layer(s) left out of the feed — partial publish"
+                );
                 std::process::exit(2);
             }
         }

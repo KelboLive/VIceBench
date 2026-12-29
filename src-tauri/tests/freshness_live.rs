@@ -40,7 +40,10 @@ fn a_live_pass_completes_for_every_registered_layer() {
     // 2. One full pass — exactly what the background thread does each
     //    interval. Read-only on disk: results land in the in-memory store.
     let results = layer_freshness::check_all();
-    assert!(!results.is_empty(), "the pass must cover every registered layer");
+    assert!(
+        !results.is_empty(),
+        "the pass must cover every registered layer"
+    );
     for (runner, check) in &results {
         println!(
             "pass     {}: status={} settings={:?} changes={} source={:?} error={:?}",

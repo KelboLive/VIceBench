@@ -553,7 +553,8 @@ impl<'a> Parser<'a> {
                 && matches!(self.toks[i + 6], Tok::Str(_))
                 && matches!(self.toks[i + 7], Tok::Punct(";"))
             {
-                if let (Tok::Ident(name), Tok::Str(value)) = (&self.toks[i + 1], &self.toks[i + 6]) {
+                if let (Tok::Ident(name), Tok::Str(value)) = (&self.toks[i + 1], &self.toks[i + 6])
+                {
                     str_consts.insert(name, value.clone());
                 }
                 i += 8;
