@@ -28,7 +28,9 @@ From the repo root unless noted.
 
 | Task | Command | Where |
 | --- | --- | --- |
+| Repo orientation (branch, CI, feed) | `node tools/orient.mjs` | root |
 | Full pre-commit gate | `node tools/gate.mjs` | root |
+| Fast gate (static checks, no tests) | `node tools/gate.mjs --quick` | root |
 | Rust format check | `cargo fmt -- --check` | `src-tauri/` |
 | Rust lints | `cargo clippy --locked --all-targets -- -D warnings` | `src-tauri/` |
 | Rust tests | `cargo test --locked` | `src-tauri/` |
@@ -49,9 +51,20 @@ x86_64-pc-windows-gnu`) type-checks against the real Windows API surface.
 
 ## Fast iteration (before the full gate)
 
+- `node tools/gate.mjs --quick` — the static checks only (format, clippy, types,
+  lint, generated-file drift, workflow lint), no test suites. A warm-cache signal
+  in seconds; use it while iterating, then the full gate before committing.
 - One Rust test: `cargo test --locked <name-filter>` from `src-tauri/`.
 - Frontend types: `npx tsc -b` from `frontend/`. One test file: `npx vitest run <file>`.
 - The full gate is the source of truth — use it before any commit or push.
+
+## Scratch artifacts
+
+Throwaway files — debug dumps, scratch notes, fixtures you don't mean to ship —
+go in `.scratch/` at the repo root. It is gitignored, so nothing there can be
+committed by accident, and the whole directory is safe to delete anytime. Never
+leave anything you want to keep in `.scratch/`; promote it to a real path and
+commit that instead.
 
 ## Tests that need more than a clean machine
 

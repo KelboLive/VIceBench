@@ -5,6 +5,7 @@ clone, except the ones that take pictures.
 
 | To | Run |
 | --- | --- |
+| See where the repo stands (branch, CI, feed) | [`orient.mjs`](#orientation) |
 | Check everything before a commit | [`gate.mjs`](#the-full-gate) |
 | Keep a copy of the whole project | [`backup.mjs`](#backup) |
 | Take the screenshots again | [`capture.mjs` and friends](#scripts) |
@@ -349,14 +350,45 @@ Exit codes: `0` signed; `2` any error (missing/invalid key, missing input, I/O
 failure, bad usage). If `PLUGIN_SIGNING_KEY` is absent CI warns and skips — the
 release ships unsigned and the app falls back to the SHA-256 pin.
 
+## Orientation
+
+`orient.mjs` prints where the repo stands so an agent (or human) landing in the
+checkout knows before touching anything: branch and ahead/behind, what's dirty,
+the latest CI run per workflow, and how fresh the public settings feed is. It's
+the "what am I walking into" command; [AGENTS.md](../AGENTS.md) is the "how do I
+work here" document.
+
+```powershell
+node tools/orient.mjs            # git state + CI + feed
+node tools/orient.mjs --no-ci    # skip the GitHub Actions section (offline / no gh)
+node tools/orient.mjs --no-feed  # skip the settings-feed section (offline)
+```
+
+Three sections, each optional and degrading to a note instead of failing: git
+state (always, needs `git`), recent CI (latest run per workflow via `gh`, needs
+gh + network), and feed freshness (the same `vicebench-feed` index the app reads,
+via GitHub raw, needs network). The feed section flags the index as stale past
+the age the app trusts. Dependency-free plain Node.
+
+Exit codes: `0` printed (partial info is fine — that's the point); `2` can't run
+(not inside a git repository, or git unavailable).
+
 ## The full gate
 
 `gate.mjs` runs the entire pre-commit gate in one command — the core checks CI
 runs, fail-fast (the first red step stops the run and prints its exit code):
 
 ```powershell
-node tools/gate.mjs
+node tools/gate.mjs            # full gate, every step
+node tools/gate.mjs --quick    # static checks only, no test suites
 ```
+
+`--quick` runs the fast, static half — `cargo fmt`, `cargo clippy`, `tsc -b`,
+ESLint, `gen-api --check`, and the four workflow-lint checkers — with none of the
+test suites (`cargo test`, the stub-layer tests, vitest, the regression tests).
+It's the "does my change compile and lint" signal for iterating, seconds on a
+warm build cache. It is **not** a substitute for the full gate: run the full
+`node tools/gate.mjs` before any commit or push.
 
 The steps, in order:
 

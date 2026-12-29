@@ -22,7 +22,12 @@
 // mirroring build-app.yml's "Stub layer tests and build" step.
 //
 // Plain Node, no dependencies. Needs a Rust toolchain and frontend deps
-// (`npm ci` in frontend/). Usage: node tools/gate.mjs
+// (`npm ci` in frontend/). Usage: node tools/gate.mjs [--quick]
+//
+// `--quick` runs the static checks only — format, lints, types, generated-file
+// drift, and the workflow lint checkers — with no test suites, so an agent
+// iterating on a change gets a signal in seconds (warm build cache). The full
+// gate (the default) adds the test suites and is what runs before a commit.
 // Exit 0: every step green. Exit 1: a step failed (named, with its code).
 // Exit 2: environment error (src-tauri/ or frontend/ missing, or a step's
 // binary couldn't run).
@@ -64,6 +69,28 @@ const steps = [
   { label: 'vendor-sync trigger', cmd: process.execPath, args: ['tools/check-vendor-sync-trigger.mjs'], cwd: '.' },
 ];
 
+// `--quick` selects the static checks (no test suites). Matched by label so the
+// step list above stays the single source of truth. The test-suite steps
+// (cargo test, stub-layer tests, vitest, and the tooling regression tests) are
+// deliberately left out — they're the "before you commit" half, not the
+// "does my change compile and lint" half.
+const QUICK_LABELS = new Set([
+  'cargo fmt',
+  'cargo clippy',
+  'tsc -b',
+  'eslint',
+  'gen-api --check',
+  'workflow path filters',
+  'workflow step gating',
+  'rust-cache workdir',
+  'vendor-sync trigger',
+]);
+const quick = process.argv.includes('--quick');
+const selected = quick ? steps.filter((s) => QUICK_LABELS.has(s.label)) : steps;
+if (quick) {
+  console.log('gate: quick mode — static checks only; run the full gate before committing.');
+}
+
 // Preflight: the two workspaces the steps run in must exist.
 for (const dir of ['src-tauri', 'frontend']) {
   if (!fs.existsSync(path.join(repoRoot, dir))) {
@@ -73,9 +100,9 @@ for (const dir of ['src-tauri', 'frontend']) {
 }
 
 const started = Date.now();
-for (const [i, step] of steps.entries()) {
+for (const [i, step] of selected.entries()) {
   const where = step.cwd === '.' ? 'repo root' : `${step.cwd}/`;
-  console.log(`\n==> [${i + 1}/${steps.length}] ${step.label} (${where})`);
+  console.log(`\n==> [${i + 1}/${selected.length}] ${step.label} (${where})`);
   // spawnSync can both return an error and throw (the .cmd EINVAL throws
   // synchronously) — catch both so a missing binary is exit 2, not a crash.
   const opts = { cwd: path.join(repoRoot, step.cwd), stdio: 'inherit' };
@@ -97,4 +124,4 @@ for (const [i, step] of steps.entries()) {
     process.exit(1);
   }
 }
-console.log(`\ngate green: ${steps.length}/${steps.length} steps passed in ${((Date.now() - started) / 1000).toFixed(1)}s.`);
+console.log(`\ngate green: ${selected.length}/${selected.length} steps passed in ${((Date.now() - started) / 1000).toFixed(1)}s.`);
