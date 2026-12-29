@@ -22,6 +22,27 @@ VIceBench is a **Windows-only** Tauri v2 app:
 
 There is **no root `Cargo.toml`**: every cargo command runs from `src-tauri/`.
 
+## Directory map
+
+Top-level layout; the [Architecture map](#architecture-map) below goes deeper on
+`src-tauri/src` and `frontend/src`.
+
+- `src-tauri/` — the Rust backend (crate `vicebench`): `src/` the app, `tests/`
+  integration tests, `examples/` the CI feed publisher, `src/vendor/` the
+  vendored baselines, `data/` bundled data, `gen/` / `hud-assets/` / `icons/`
+  build inputs.
+- `frontend/` — the React + Tailwind UI: `src/tabs/` one folder per tab,
+  `src/components/` shared UI, `src/lib/` (incl. the generated command surface),
+  `src/demo/` the demo mode, `src/sharing/` scene sharing, `src/test-vectors/`
+  frozen fixtures.
+- `tools/` — the Node scripts (gate, orient, vendor sync, api codegen, capture,
+  backup, ...); see [tools/README.md](tools/README.md).
+- `vicehook-plugin/`, `kerosene-addon/` — the C++ game plugins (separate builds;
+  no C++ toolchain needed to work on the app).
+- `docs/` — human-facing design and decision docs.
+- `assets/`, `mockups/`, `route-pack/`, `reference-scenes/` — screenshots/fonts,
+  HTML mockups, bundled route and scene content.
+
 ## Commands
 
 From the repo root unless noted.
@@ -124,6 +145,24 @@ Where the pieces live (paths relative to the repo root).
   scenes, history, appsettings, abtest), `frontend/src/state.tsx` (shared state),
   `frontend/src/hud.tsx` (the overlay). The game-settings registry UI is
   `frontend/src/tabs/gamesettings/`.
+
+## Token hygiene — don't read these whole
+
+A few committed files are large; opening them whole spends a lot of context for
+little return. Grep for the symbol or behavior you need instead:
+
+- `src-tauri/src/vendor/*.rs` — verbatim upstream snapshots. Not ViceBench's own
+  code and never hand-edit (see Rules); don't open them, and if you must compare,
+  diff against upstream rather than reading.
+- `src-tauri/src/commands/tests.rs`, `src-tauri/src/app/tests.rs` — the large test
+  files; grep for the test name / behavior, then edit that section.
+- `src-tauri/data/locations.txt`, `frontend/src/demo/` — bundled data and the
+  demo mode's fixtures; grep, don't read.
+- Lockfiles (`src-tauri/Cargo.lock`, `frontend/package-lock.json`) and
+  `mockups/*.html` — never need reading.
+
+Before opening a file you haven't seen, if it's large or in the list above, grep
+it first.
 
 ## Rules
 

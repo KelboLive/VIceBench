@@ -6,6 +6,9 @@
 //! frozen in `frontend/src/test-vectors/appstate-vectors.json`. The
 //! multithreaded races over the same transitions live in the sibling
 //! `lifecycle_tests`.
+//!
+//! This file is large; the tests are grouped by the transition they pin. Grep for
+//! the behavior you're changing and edit that section rather than reading it all.
 
 #![allow(clippy::unwrap_used)]
 use super::*;

@@ -11,6 +11,10 @@
 //! run. Commands that persist point the config at an isolated temp file (see
 //! [`crate::app_config::set_test_config_path`]) so nothing is written next to
 //! the test binary.
+//!
+//! This file is large and the tests are grouped by the command they cover — grep
+//! for the behavior you're changing and edit that section rather than reading it
+//! all.
 
 #![allow(clippy::unwrap_used)]
 
