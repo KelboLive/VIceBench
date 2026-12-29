@@ -241,6 +241,66 @@ pub enum PresentMonRecovery {
 /// whether the game is drawing at all.
 const PRESENTMON_QUIET: std::time::Duration = std::time::Duration::from_secs(8);
 
+/// How often GPU telemetry (NVML) is polled. Each poll is five GPU-driver
+/// round-trips under the global lock, while the run is being measured — at the
+/// 20 Hz tick cadence that's 100 questions a second to the graphics card,
+/// mildly perturbing the very frame times being captured. GPU util/power/
+/// clock/temp change slowly (the HUD renders at 10 Hz, a human perceives
+/// ~2–4 Hz), so 2 Hz is far more than any consumer needs.
+const GPU_TELEMETRY_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Throttles GPU-telemetry polling to [`GPU_TELEMETRY_INTERVAL`], carrying
+/// the last reading between polls (sticky, like the dashboard's stat tiles
+/// keep their last reading while idle). Peak run stats are preserved exactly
+/// (every polled value still appears in the sample stream, possibly repeated);
+/// the average becomes time-weighted.
+///
+/// The poll is passed as a closure so the cadence is unit-testable without
+/// real NVML hardware — see [`GpuTelemetryThrottle::sample`]'s tests.
+struct GpuTelemetryThrottle {
+    interval: std::time::Duration,
+    /// When the GPU was last polled; `None` means "poll on the next sample".
+    last_poll: Option<std::time::Instant>,
+    /// The last reading, carried between polls.
+    last_value: GpuTelemetry,
+}
+
+impl GpuTelemetryThrottle {
+    fn new(interval: std::time::Duration) -> Self {
+        Self {
+            interval,
+            last_poll: None,
+            last_value: GpuTelemetry::default(),
+        }
+    }
+
+    /// This sample's GPU reading: poll (via `poll`) when the interval has
+    /// elapsed since the last poll (or on the first sample), otherwise carry
+    /// the last reading. `now` is passed in so tests can drive the cadence
+    /// deterministically without sleeping.
+    fn sample<F>(&mut self, now: std::time::Instant, mut poll: F) -> GpuTelemetry
+    where
+        F: FnMut() -> GpuTelemetry,
+    {
+        let due = self
+            .last_poll
+            .is_none_or(|at| now.duration_since(at) >= self.interval);
+        if due {
+            self.last_poll = Some(now);
+            self.last_value = poll();
+        }
+        self.last_value
+    }
+
+    /// Forget the last poll and reading, so the next sample polls fresh. Called
+    /// when the target process detaches, so a re-attach doesn't carry a stale
+    /// reading across the gap.
+    fn reset(&mut self) {
+        self.last_poll = None;
+        self.last_value = GpuTelemetry::default();
+    }
+}
+
 /// Rolling-median hitch detector: a frame counts as a hitch when it
 /// exceeds the larger of an absolute floor (so a fast, perfectly smooth
 /// 240 fps session doesn't get flagged by ordinary jitter) and a
@@ -361,10 +421,15 @@ pub struct Monitor {
     vram: Option<VramMonitor>,
     /// NVIDIA-only GPU telemetry beyond VRAM — see [`crate::gpu_telemetry`].
     /// Opened once alongside `vram` (best-effort; `None` on any non-NVIDIA
-    /// machine) and polled every tick. No `_unavailable` one-shot latch like
-    /// `vram`'s: every field already degrades to `None` on its own, so
-    /// there's no plausible-looking-zero failure mode to warn about.
+    /// machine). Polled through [`Self::gpu_throttle`] at [`GPU_TELEMETRY_INTERVAL`]
+    /// rather than every tick, so the run isn't perturbed by 100 NVML
+    /// questions a second. No `_unavailable` one-shot latch like `vram`'s:
+    /// every field already degrades to `None` on its own, so there's no
+    /// plausible-looking-zero failure mode to warn about.
     gpu: Option<GpuTelemetryMonitor>,
+    /// Throttles [`Self::gpu`] polling and carries the last reading between
+    /// polls (see [`GpuTelemetryThrottle`]).
+    gpu_throttle: GpuTelemetryThrottle,
     /// The live-stats marker of the layer in effect, so the caption
     /// parser knows which suffix to look for (see
     /// [`crate::LayerId::caption_marker`]).
@@ -444,6 +509,7 @@ impl Monitor {
             presentmon_start_logged: false,
             vram,
             gpu,
+            gpu_throttle: GpuTelemetryThrottle::new(GPU_TELEMETRY_INTERVAL),
             frame_source: None,
             presentmon_exe: None,
             presentmon_command_template: default_presentmon_template(),
@@ -701,6 +767,9 @@ impl Monitor {
             // any stale-handle latch must not leak into the next attach.
             self.caption_tracker.reset();
             self.caption_window_recovered = false;
+            // Same discipline for the GPU reading: a re-attach polls fresh
+            // instead of carrying a stale value across the gap.
+            self.gpu_throttle.reset();
             return Vec::new();
         };
         self.ensure_frame_source();
@@ -730,8 +799,15 @@ impl Monitor {
         };
         // Every field degrades to `None` on its own (no monitor, or this
         // tick's query failed), so there's no analogous `_valid` flag to
-        // track or log here — see `GpuTelemetry`'s doc comment.
-        let gpu = self.gpu.as_ref().map(|g| g.poll()).unwrap_or_default();
+        // track or log here — see `GpuTelemetry`'s doc comment. Polled at
+        // [`GPU_TELEMETRY_INTERVAL`] (not every tick) and carried between
+        // polls, so the run isn't perturbed by 100 NVML questions a second.
+        let gpu = match self.gpu.as_ref() {
+            Some(monitor) => self
+                .gpu_throttle
+                .sample(std::time::Instant::now(), || monitor.poll()),
+            None => GpuTelemetry::default(),
+        };
         let t_ms = self.start.elapsed().as_millis() as u64;
 
         let mut rows = Vec::new();
@@ -993,7 +1069,8 @@ pub(crate) const OLD_PRESENTMON_TEMPLATES: [&str; 2] = [
 #[cfg(test)]
 mod tests {
     use super::{
-        CaptionTracker, FrameSourceKind, HitchDetector, Monitor, PresentMonRecovery,
+        CaptionTracker, FrameSourceKind, GPU_TELEMETRY_INTERVAL, GpuTelemetry,
+        GpuTelemetryThrottle, HitchDetector, Monitor, PresentMonRecovery,
         force_vram_open_failure_for_test, stamp_batch_times,
     };
 
@@ -1020,6 +1097,61 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         None
+    }
+
+    /// GPU telemetry is polled at [`GPU_TELEMETRY_INTERVAL`], not every tick:
+    /// within the window the last reading is carried (no new NVML poll), and
+    /// once the window elapses the next sample polls again. Driven with a fake
+    /// poller and a passed-in `now`, so the cadence is pinned without real
+    /// NVML hardware (which CI has none of) — the pre-fix code had no throttle
+    /// at all, so this test does not even compile against it.
+    #[test]
+    fn gpu_telemetry_is_polled_at_the_throttle_interval_not_every_tick() {
+        let mut throttle = GpuTelemetryThrottle::new(GPU_TELEMETRY_INTERVAL);
+        let start = std::time::Instant::now();
+        // `Cell` so the fake poller can bump the count while the test also
+        // reads it between samples — a plain `u32` captured by `&mut` would
+        // conflict with those reads.
+        let polls = std::cell::Cell::new(0u32);
+        let mut fake_poll = || {
+            let n = polls.get() + 1;
+            polls.set(n);
+            GpuTelemetry {
+                util_percent: Some(n as f32),
+                ..GpuTelemetry::default()
+            }
+        };
+
+        // First sample: polls (no reading carried yet).
+        let first = throttle.sample(start, &mut fake_poll);
+        assert_eq!(polls.get(), 1);
+        assert_eq!(first.util_percent, Some(1.0));
+
+        // 100 ms later — inside the 500 ms window: carries the last reading,
+        // no new poll.
+        let carried = throttle.sample(
+            start + std::time::Duration::from_millis(100),
+            &mut fake_poll,
+        );
+        assert_eq!(polls.get(), 1);
+        assert_eq!(carried.util_percent, Some(1.0));
+
+        // 600 ms after the start — past the window: polls again, fresh reading.
+        let refreshed = throttle.sample(
+            start + std::time::Duration::from_millis(600),
+            &mut fake_poll,
+        );
+        assert_eq!(polls.get(), 2);
+        assert_eq!(refreshed.util_percent, Some(2.0));
+
+        // Reset (detach): the next sample polls fresh instead of carrying.
+        throttle.reset();
+        let after_reset = throttle.sample(
+            start + std::time::Duration::from_millis(650),
+            &mut fake_poll,
+        );
+        assert_eq!(polls.get(), 3);
+        assert_eq!(after_reset.util_percent, Some(3.0));
     }
 
     /// A single poll can flush several buffered PresentMon rows at once;
