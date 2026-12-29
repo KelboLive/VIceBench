@@ -96,7 +96,7 @@ commit that instead.
   stub layer (`tools/stub-layer/`), no game installed. Builds the stub itself if
   needed. `cargo test --test rehearsal` from `src-tauri/`. Windows-only; CI runs
   it against a built exe.
-- **`write_wire_vectors_fixture`** (in `src-tauri/src/app/tests.rs`) — `#[ignore]`,
+- **`write_wire_vectors_fixture`** (in `src-tauri/src/app/tests/wire_vectors.rs`) — `#[ignore]`,
   writes a committed fixture. Run deliberately:
   `cargo test write_wire_vectors_fixture -- --ignored` from `src-tauri/`.
 - **Known flaky:** `vicehook_plugin::send_command_timeout_with_ack_quotes_consumed_at`
@@ -154,8 +154,9 @@ little return. Grep for the symbol or behavior you need instead:
 - `src-tauri/src/vendor/*.rs` — verbatim upstream snapshots. Not ViceBench's own
   code and never hand-edit (see Rules); don't open them, and if you must compare,
   diff against upstream rather than reading.
-- `src-tauri/src/commands/tests.rs`, `src-tauri/src/app/tests.rs` — the large test
-  files; grep for the test name / behavior, then edit that section.
+- `src-tauri/src/commands/tests/`, `src-tauri/src/app/tests/` — the test suites,
+  split into one file per theme; grep for the test name / behavior to find the
+  theme file rather than reading the whole suite.
 - `src-tauri/data/locations.txt`, `frontend/src/demo/` — bundled data and the
   demo mode's fixtures; grep, don't read.
 - Lockfiles (`src-tauri/Cargo.lock`, `frontend/package-lock.json`) and

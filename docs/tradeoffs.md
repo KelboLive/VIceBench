@@ -247,7 +247,7 @@ hand-edited directly (not regenerated from the Rust constructors the file's
 own `$comment` calls for) several times across this project's rounds of work,
 whenever a wire shape changed and the sandbox doing the editing couldn't run
 the check that's supposed to catch a mistake in that edit:
-`wire_vectors_match_rust_serialization` (`src-tauri/src/app/tests.rs`) is a
+`wire_vectors_match_rust_serialization` (`src-tauri/src/app/tests/wire_vectors.rs`) is a
 Rust test, so it only runs as a compiled Windows binary — and this sandbox
 can compile and `clippy` that binary but can't execute it (confirmed by
 actually trying it under Wine here, which crashes immediately on an unrelated

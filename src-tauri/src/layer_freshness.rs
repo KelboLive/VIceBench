@@ -202,7 +202,7 @@ fn lock_freshness() -> std::sync::RwLockWriteGuard<'static, BTreeMap<String, Lay
 
 /// Serializes the store-touching tests: `FRESHNESS` is process-global and
 /// `cargo test` runs tests in parallel, so two tests storing the same layer
-/// would race. The command-level tests in `commands/tests.rs` take the same
+/// would race. The command-level tests in `commands/tests/state.rs` take the same
 /// lock.
 #[cfg(test)]
 pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
